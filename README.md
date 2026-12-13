@@ -26,6 +26,7 @@ Requires Java 25 and Docker.
 
     docker compose up -d          # start PostgreSQL for local development
     ./mvnw verify                 # build and test (tests start their own PostgreSQL)
+        ./mvnw -pl postern-server test -DexcludedGroups=integration   # fast tests only, no Docker
     ./mvnw -pl postern-server spring-boot:run
     curl http://localhost:8080/actuator/health
     curl http://localhost:8080/v1/ping
