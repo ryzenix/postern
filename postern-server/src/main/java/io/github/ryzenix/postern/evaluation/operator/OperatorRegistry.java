@@ -24,7 +24,12 @@ public final class OperatorRegistry {
                 Map.entry("GT", StandardOperators.GT),
                 Map.entry("GTE", StandardOperators.GTE),
                 Map.entry("LT", StandardOperators.LT),
-                Map.entry("LTE", StandardOperators.LTE)));
+                Map.entry("LTE", StandardOperators.LTE),
+                Map.entry("SEMVER_EQ", StandardOperators.SEMVER_EQ),
+                Map.entry("SEMVER_GT", StandardOperators.SEMVER_GT),
+                Map.entry("SEMVER_GTE", StandardOperators.SEMVER_GTE),
+                Map.entry("SEMVER_LT", StandardOperators.SEMVER_LT),
+                Map.entry("SEMVER_LTE", StandardOperators.SEMVER_LTE)));
     }
 
     /** Names are case-sensitive: EQUALS exists, equals does not. */

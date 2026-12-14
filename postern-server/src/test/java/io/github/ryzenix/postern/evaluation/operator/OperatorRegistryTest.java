@@ -13,7 +13,8 @@ class OperatorRegistryTest {
     @Test
     void knowsEveryStandardOperatorByName() {
         assertThat(OperatorRegistry.standard().names()).containsExactlyInAnyOrder(
-                "EQUALS", "IN", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "GT", "GTE", "LT", "LTE");
+                "EQUALS", "IN", "CONTAINS", "STARTS_WITH", "ENDS_WITH", "GT", "GTE", "LT", "LTE",
+                "SEMVER_EQ", "SEMVER_GT", "SEMVER_GTE", "SEMVER_LT", "SEMVER_LTE");
     }
 
     @Test
@@ -33,10 +34,10 @@ class OperatorRegistryTest {
     @Test
     void aRegistryKeepsItsOwnCopyOfTheOperators() {
         Map<String, Operator> operators = new HashMap<>();
-        operators.put("ALWAYS", (actual, expected) -> true);
+        operators.put("ALWAYS", (actual, expected) -> Outcome.MATCH);
         var registry = new OperatorRegistry(operators);
 
-        operators.put("NEVER", (actual, expected) -> false);
+        operators.put("NEVER", (actual, expected) -> Outcome.NO_MATCH);
 
         assertThat(registry.names()).containsExactly("ALWAYS");
         assertThat(registry.find("ALWAYS").orElseThrow().matches("x", List.of())).isTrue();
