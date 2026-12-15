@@ -28,3 +28,18 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 | Working environment | One reused 2-core GitHub Codespace, stopped after each session | Docker Desktop was too heavy locally; protects free hours |
 
 | Package and group ID | `io.github.ryzenix.postern`, matching the GitHub account | The reverse-domain name follows the account name; renamed before any feature code existed |
+## Milestone M1
+
+| Area | Decision | Why |
+| --- | --- | --- |
+| Domain types | Records validate in their constructors: blank keys, weights outside 0 to 10,000 and rollouts that do not add up to 10,000 cannot exist | Illegal states are unrepresentable, so the engine can trust its inputs |
+| Collections | Copied and immutable (`List.copyOf`, `Map.copyOf`) | Callers cannot change an object after it is created |
+| Sealed types | `Serve` and `Reason` are sealed | The compiler checks that every `switch` handles every case |
+| Test loop | Database tests are tagged `integration`; `-DexcludedGroups=integration` runs only the fast tests | Feedback in seconds while writing engine code; CI still runs everything |
+| Operators | One `Operator` interface, found by name in an `OperatorRegistry` | Adding an operator never touches the evaluator (Strategy pattern) |
+| Numbers | Compared as exact decimals (`BigDecimal`) | 1 equals 1.0 and there are no floating-point surprises |
+| `IN` operator | Accepts text and numbers only | Matches the operator table in the plan |
+| Outcomes | Operators answer MATCH, NO_MATCH or NOT_APPLICABLE; `matches` is true only for MATCH | `negate` can flip only real comparisons |
+| SemVer | Strict semver.org 2.0.0; `+build` ignored; no `v` prefix; an invalid version is NOT_APPLICABLE | Exact ordering, and the parser never throws |
+| Conditions | `negate` flips MATCH and NO_MATCH only; NOT_APPLICABLE never matches; `all` and `any` reject an empty list | A rule can never target everyone who lacks an attribute, and an empty `all` cannot match everybody by accident |
+| Short-circuit | `all` and `any` stop at the first deciding child | A fast hot path |
