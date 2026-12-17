@@ -93,3 +93,15 @@ With the Composite pattern: `AllOf` and `AnyOf` hold child conditions, and the l
 
 **Why does an empty `all` or `any` throw?**
 An empty AND is vacuously true, which would match every user. Rejecting it at construction removes that accident.
+
+### T1.3 Bucketing: questions and answers
+- **How does a percentage rollout give the same answer every time?** Hash the flag key plus user key into a number from 0 to 9,999 and compare it with the rollout range. The same input always gives the same number, so no state is stored.
+- **Why include the flag key in the hash?** Without it every flag would use the same buckets, so the same 10% of users would be the guinea pigs for every experiment.
+- **Why can raising 10% to 20% not remove anyone?** The bucket does not depend on the weights. 10% means buckets 0 to 999; 20% means buckets 0 to 1,999, which includes the first range.
+- **Why MurmurHash3 and not hashCode() or SHA-256?** It mixes similar keys well, is fast, and is reproducible in any language. SHA-256 is slower and its security guarantees are not needed. hashCode() mixes similar keys poorly and is a Java detail.
+- **What is the bug in `Math.abs(hash) % 10000`?** Math.abs(Integer.MIN_VALUE) is still negative, so one hash value gives a negative bucket. Plain `hash % 10000` is negative for every negative hash. `Integer.remainderUnsigned` treats the bits as unsigned and avoids both.
+- **Is modulo 10,000 of a 32-bit hash fair?** Almost. 2^32 is not a multiple of 10,000, so 7,296 buckets appear one extra time per 429,497. That is about 0.0002%, which is negligible here (it would matter for cryptography).
+- **What does a golden-vector test prove?** That the output has not changed. Changing the algorithm would silently move users between variations, so the build must fail instead.
+- **Why check the hash against published vectors as well as golden buckets?** The published values prove the implementation is MurmurHash3 and not some similar function; the golden buckets lock our own composition (separator, UTF-8, modulo).
+- **What bug does the ":" separator rule prevent?** ("a:b", "c") and ("a", "b:c") would hash the same text "a:b:c" and share a bucket by accident. The rule that flag keys have no colon removes the ambiguity.
+- **How did you know the test could fail?** I changed the separator from ":" to "-", saw all 9 golden tests fail, then reverted.
