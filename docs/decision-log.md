@@ -43,3 +43,10 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 | SemVer | Strict semver.org 2.0.0; `+build` ignored; no `v` prefix; an invalid version is NOT_APPLICABLE | Exact ordering, and the parser never throws |
 | Conditions | `negate` flips MATCH and NO_MATCH only; NOT_APPLICABLE never matches; `all` and `any` reject an empty list | A rule can never target everyone who lacks an attribute, and an empty `all` cannot match everybody by accident |
 | Short-circuit | `all` and `any` stop at the first deciding child | A fast hot path |
+
+### T1.3 Bucketing
+- Bucket = MurmurHash3 x86 32-bit, seed 0, UTF-8 of `flagKey:contextKey`, unsigned, modulo 10,000 (ADR 0005).
+- Hand-written hash (about 40 lines) instead of a library: no dependency for one function; golden vectors guard it.
+- `Bucketer` is an interface so evaluator tests can force a bucket without a real hash.
+- `SplitPicker` takes plain weights (not model types), so it is tested alone and wired to the model in T1.4.
+- Flag keys may not contain ":" (so two different pairs can never produce the same hash input); enforced in T1.5.
