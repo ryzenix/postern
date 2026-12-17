@@ -50,3 +50,9 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - `Bucketer` is an interface so evaluator tests can force a bucket without a real hash.
 - `SplitPicker` takes plain weights (not model types), so it is tested alone and wired to the model in T1.4.
 - Flag keys may not contain ":" (so two different pairs can never produce the same hash input); enforced in T1.5.
+
+### T1.4 Evaluator
+- `FlagDefinition` (flag key, on/off, variations, off variation, ordered rules, fallthrough) can only be constructed if consistent: every variation named in the off variation, a rule or the fallthrough exists, and rule ids are unique. The evaluator therefore has no "unknown variation" branch.
+- `FlagEvaluator` is a pure function in `evaluation.engine`: no Spring, no database, no clock. The `Bucketer` is passed in through the constructor.
+- Chain: flag off, then OFF without looking at the rules; then rules in order, first match wins (RULE_MATCH); then the fallthrough (FALLTHROUGH).
+- The evaluator does not catch exceptions. Operators never throw on bad input (they return not-applicable), so an exception would be a bug and should surface. `Reason.Failure` is produced by the service layer in M2 (for example FLAG_NOT_FOUND), not by the evaluator.

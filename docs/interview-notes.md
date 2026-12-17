@@ -105,3 +105,14 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 - **Why check the hash against published vectors as well as golden buckets?** The published values prove the implementation is MurmurHash3 and not some similar function; the golden buckets lock our own composition (separator, UTF-8, modulo).
 - **What bug does the ":" separator rule prevent?** ("a:b", "c") and ("a", "b:c") would hash the same text "a:b:c" and share a bucket by accident. The rule that flag keys have no colon removes the ambiguity.
 - **How did you know the test could fail?** I changed the separator from ":" to "-", saw all 9 golden tests fail, then reverted.
+
+### T1.4 Evaluator: questions and answers
+- **Walk me through how a flag is evaluated.** If the flag is off, serve the off variation. Otherwise go through the rules in order and serve the first match. Otherwise serve the fallthrough. A rollout serve uses the user's bucket to pick a split. The result carries the variation, its value and the reason.
+- **Why does an off flag skip the rules?** Switching a flag off is the kill switch and must be safe no matter what the rules say. It also means a broken rule cannot affect a flag that is off. A test proves it: the rule throws if it is ever called.
+- **Why first match wins?** It is predictable and easy to explain: order is priority, like firewall rules. The reason in the result names the exact rule.
+- **Why can a FlagDefinition not be built in an inconsistent state?** Illegal states are made unrepresentable. Checking once at construction means the hot evaluation path has no defensive branches and no way to hit "variation not found".
+- **Why pass the Bucketer into the constructor?** The evaluator depends on an interface (dependency inversion). Tests use a lambda to force a bucket and check the boundary cases without computing a hash, and one end-to-end test uses the real hash with the golden buckets.
+- **Why is the evaluator a pure function with no Spring?** It is trivial to test, cheap to benchmark (T1.7), and could be reused in a client SDK. Everything slow or stateful (database, cache) stays outside it.
+- **What happens if a condition throws?** It is not caught. Operators return NOT_APPLICABLE for bad input, so an exception means a bug; failing loudly beats serving a silently wrong variation. The alternative is fail-safe (serve the off variation and report an ERROR reason), which is a policy decision for the service layer in M2.
+- **What does the sealed Serve buy you?** The switches in FlagEvaluator and FlagDefinition are exhaustive with no default branch, so adding a new kind of serve is a compile error everywhere it must be handled.
+- **How did you know the disabled-flag test could fail?** I moved the off check after the rule loop, saw exactly that test fail, then reverted.
