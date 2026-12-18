@@ -56,3 +56,11 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - `FlagEvaluator` is a pure function in `evaluation.engine`: no Spring, no database, no clock. The `Bucketer` is passed in through the constructor.
 - Chain: flag off, then OFF without looking at the rules; then rules in order, first match wins (RULE_MATCH); then the fallthrough (FALLTHROUGH).
 - The evaluator does not catch exceptions. Operators never throw on bad input (they return not-applicable), so an exception would be a bug and should surface. `Reason.Failure` is produced by the service layer in M2 (for example FLAG_NOT_FOUND), not by the evaluator.
+
+### T1.5 Config parsing and validation
+- `RuleParser` checks the size first (64 KB of UTF-8), reads the JSON into plain maps and lists, runs `RuleValidator`, and only builds domain objects from a document with no problems. Jackson is used only to read the text, so the validator does not depend on its tree API.
+- `RuleValidator` reports every problem (up to 100) with a JSON path; unknown fields, trailing text after the document, and repeated limits are all rejected. A rule's `conditions` may be a single comparison or a group.
+- Rules I added beyond the plan: every condition needs at least one value; EQUALS, GT, GTE, LT, LTE and the SEMVER operators take exactly one value; values must be the right kind for the operator; a semver value must be a real version (checked by asking the operator).
+- A rule's optional `description` is accepted and kept in the stored JSON for the UI, but the domain `Rule` does not carry it.
+- `InvalidConfigException` carries the list of problems; in M2 it becomes a 400 `INVALID_RULE` response.
+- Known gap: duplicate keys inside one JSON object are not detected (the last one wins).
