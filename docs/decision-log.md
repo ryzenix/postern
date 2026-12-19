@@ -69,3 +69,9 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Properties are tested with plain JUnit and `java.util.Random` with a fixed seed (20261218), not a property-testing library. No new dependency, no doubt about JUnit 6 compatibility, and the generated inputs are identical on every run, so failures are reproducible.
 - Statistical checks (rollout size, overlap between flags) allow five standard deviations: |count - N*p| <= 5 * sqrt(N*p*(1-p)). The chance of a false alarm is about 1 in 1.7 million for a random seed, and with a fixed seed the result never changes.
 - Seven properties: same input same bucket; bucket in range; flags select unrelated users; ramping up only adds users; a rollout reaches about its weight; 0% reaches nobody and 100% everybody; every split owns exactly its weight in buckets.
+
+### T1.7 Benchmark
+- JMH 1.37, kept in the test sources of `postern-server` (package `benchmark`), because a separate module could not depend on the Spring Boot fat jar. It is compiled with the tests but never run by them or by CI.
+- Annotation processor named explicitly with `annotationProcessorPaths` for test compilation only: since Java 22 the compiler does not run processors it merely finds on the classpath.
+- Four cases: hash only, rollout only, the plan's example flag, and the largest config the limits allow. Baseline numbers live in `docs/benchmarks/m1-baseline.md`.
+- Correction to ADR 0004: the worst case is about 10,000 comparisons, not 100,000, because the 64 KB size limit bites first.
