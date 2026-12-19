@@ -15,7 +15,7 @@ Targeting rules must be editable by an API client or a future UI, stored in the 
 
 ## Consequences
 - Bad configs are rejected at save time with precise messages; evaluation has no error paths for malformed rules.
-- The limits bound the worst case: at most 20 x 50 x 100 = 100,000 value comparisons per flag evaluation, and recursion no deeper than 3 groups.
+- The limits bound the worst case. On paper it is 20 x 50 x 100 = 100,000 value comparisons per evaluation, but the 64 KB size limit cuts that to roughly 10,000 (a condition with 100 values takes about 650 bytes of JSON, so a config holds about 90 of them), and recursion is no deeper than 3 groups. The T1.7 benchmark measures the largest config that fits.
 - No regex means no catastrophic-backtracking (ReDoS) attack; no scripting means no code injection.
 - Cross-field checks (weights total 10,000, variation exists, value kinds per operator) are plain Java, easy to read and test.
 - Known gaps: a JSON object with a repeated key keeps the last value (the parser does not flag it); the table of value kinds per operator in `RuleValidator` repeats knowledge that also lives in the operators.
