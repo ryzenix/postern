@@ -64,3 +64,8 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - A rule's optional `description` is accepted and kept in the stored JSON for the UI, but the domain `Rule` does not carry it.
 - `InvalidConfigException` carries the list of problems; in M2 it becomes a 400 `INVALID_RULE` response.
 - Known gap: duplicate keys inside one JSON object are not detected (the last one wins).
+
+### T1.6 Property tests
+- Properties are tested with plain JUnit and `java.util.Random` with a fixed seed (20261218), not a property-testing library. No new dependency, no doubt about JUnit 6 compatibility, and the generated inputs are identical on every run, so failures are reproducible.
+- Statistical checks (rollout size, overlap between flags) allow five standard deviations: |count - N*p| <= 5 * sqrt(N*p*(1-p)). The chance of a false alarm is about 1 in 1.7 million for a random seed, and with a fixed seed the result never changes.
+- Seven properties: same input same bucket; bucket in range; flags select unrelated users; ramping up only adds users; a rollout reaches about its weight; 0% reaches nobody and 100% everybody; every split owns exactly its weight in buckets.
