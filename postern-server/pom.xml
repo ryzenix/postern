@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>io.github.ryzenix</groupId>
 	<artifactId>postern-server</artifactId>
-	<version>0.2.0-SNAPSHOT</version>
+	<version>0.2.0</version>
 	<name>postern-server</name>
 	<description>Postern server: feature-flag management and evaluation API</description>
 	<licenses>
