@@ -1,0 +1,146 @@
+# Interview notes
+
+Questions I can answer from real work on Postern, grouped by milestone.
+
+## Milestone M0: foundation
+
+**Why a `develop` branch?**
+`main` always holds released code. `develop` collects finished work, so a release is a deliberate step and not whatever was merged last.
+
+**When is a force push acceptable?**
+Only on my own branch that nobody else uses, and with `--force-with-lease`, which refuses to overwrite commits I have not seen. Never on shared branches; there the fix is a new commit.
+
+**How do you enforce a workflow on a solo project?**
+A repository ruleset on `main` and `develop` requires pull requests and green checks, forbids force pushes and deletion, and has no bypass list, so the rules apply to me too.
+
+**Parent POM or aggregator POM?**
+A parent POM shares configuration with its children; an aggregator only builds modules together. Postern's root is an aggregator because the server module needs the Spring Boot parent to manage dependency versions.
+
+**Why Testcontainers instead of H2?**
+H2 behaves differently from PostgreSQL in types, SQL dialect and locking. Testcontainers runs the real engine, pinned to the production major version, so a passing test means something.
+
+**Why Flyway, and not `ddl-auto=update`?**
+Migrations are reviewed, versioned and repeatable in every environment. `update` changes the schema silently and cannot rename or drop safely. Hibernate only validates.
+
+**How do you keep junk out of commits?**
+I read `git status` before staging, stage specific paths when unsure, keep generated files in `.gitignore`, and check the pull request's Files changed tab before merging.
+
+**How do you trace one request through the logs?**
+A filter gives every request an ID, puts it in the logging context so each log line carries it, returns it in a response header and includes it in error bodies. Support can search the logs for that one ID.
+
+**Why not return the exception message on a 500?**
+It can leak internals such as table names or library details. The client gets a generic message and the request ID; the stack trace stays in the server log.
+
+**How do you stop the architecture from eroding?**
+Architecture rules are tests (ArchUnit), for example "the evaluation engine imports no Spring" and "no cycles between features". They run in CI, and I proved they can fail by breaking one on purpose.
+
+**Tell me about a bug you debugged.**
+PostgreSQL refused connections with `invalid value for parameter "TimeZone": "Asia/Calcutta"`. The JDBC driver sends the JVM's time zone, Windows made Java report a legacy zone name, and the container's time zone data did not have it. I pinned the JVM to UTC, which is also best practice for servers, in the build, so it works on any machine.
+
+**What does your CI do, and how is it enforced?**
+Every pull request is built and tested on a clean machine with the same Java version as production, and the container image is built too. The ruleset requires both checks, so nobody can merge red code, including me. The workflow token is read-only (least privilege).
+
+**Why a multi-stage Docker build?**
+The first stage has the JDK and Maven to compile. Only the jar is copied into a JRE-only image that runs as a non-root user, so the image is smaller, has less attack surface and contains no build tools or source code.
+
+**How do you configure an app per environment?**
+Settings come from environment variables (twelve-factor), a profile selects defaults, and secrets never live in Git. The same image runs locally, in CI and in production.
+
+**Why a merge commit for releases but a rebase for features?**
+Rebase keeps `develop` linear. For `develop` into `main` it would give the same commits new hashes, the branches would drift apart and later release pull requests would show duplicates. A merge commit keeps the histories connected.
+
+**Why a `.gitattributes` file?**
+Windows and Unix end lines differently, and a shell script with Windows line endings fails with a confusing error. Declaring the rule in the repo makes every checkout behave the same.
+
+
+## Milestone M1: the evaluation engine
+
+**What does making illegal states unrepresentable mean?**
+The types refuse to be created in an invalid state: a rollout whose weights do not total 10,000 throws on construction. The rest of the engine can then trust its inputs and needs no defensive checks.
+
+**Why sealed interfaces?**
+They list every allowed implementation, so a `switch` has no default branch, and the compiler fails the build if a new kind is added and a `switch` forgets it.
+
+**Why keep the evaluation engine free of Spring?**
+It is the hot path and the part most worth testing. Plain Java is fast to test, easy to benchmark and reusable. An architecture test enforces it on every build.
+
+**How do you keep tests fast as a project grows?**
+Tests that need Docker are tagged `integration`, and `-DexcludedGroups=integration` runs everything else, so the engine's tests finish in seconds while I work. CI still runs everything.
+
+**What is the Strategy pattern and where do you use it?**
+One interface with interchangeable implementations. Each rule operator (EQUALS, GT, CONTAINS) is a strategy behind the `Operator` interface, found by name in a registry, so adding one never touches the evaluator.
+
+**Why compare numbers as `BigDecimal` and not `double`?**
+Doubles carry rounding error, and 1 and 1.0 should be equal in a rule. `BigDecimal` compares exact values. Values that are not real numbers (NaN, infinity) are rejected instead of throwing.
+
+**Why must the operators never throw?**
+They run in the hot path for every user. A rule that points at an attribute a user does not have is normal, not an error, so it must simply not match.
+
+**Tell me about a design change you made midway and why.**
+I first modelled operators as true or false. While designing the `negate` rule I realised "not equal" and "could not compare" must differ, or a rule like "plan is not pro" would target every user who lacks the attribute. I changed the contract to a three-valued outcome while the operators were small, and kept the old boolean method as a default method so no test changed.
+
+**Why not compare versions as strings?**
+As text, "1.10.0" sorts before "1.9.0", and a pre-release such as 1.0.0-rc.1 must sort below 1.0.0. SemVer has exact precedence rules, so I implemented them and tested against the specification's own ordering example.
+
+**What does a test that never failed prove?**
+Not much. I break the code on purpose once, for example by swapping the release and pre-release comparison, and check that the right test fails.
+
+**What does `negate` do in a targeting rule, and what is the trap?**
+It flips a real comparison: "plan is not pro" matches a free user. The trap is a user with no plan attribute at all: flipping "could not compare" would match everyone who lacks the attribute. So an inapplicable comparison never matches, negated or not.
+
+**How do you model a rule made of AND and OR groups?**
+With the Composite pattern: `AllOf` and `AnyOf` hold child conditions, and the leaf `AttributeCondition` holds one comparison. All three implement the same `Condition` interface, so groups nest to any depth and the evaluator treats them identically.
+
+**Why does an empty `all` or `any` throw?**
+An empty AND is vacuously true, which would match every user. Rejecting it at construction removes that accident.
+
+### T1.3 Bucketing: questions and answers
+- **How does a percentage rollout give the same answer every time?** Hash the flag key plus user key into a number from 0 to 9,999 and compare it with the rollout range. The same input always gives the same number, so no state is stored.
+- **Why include the flag key in the hash?** Without it every flag would use the same buckets, so the same 10% of users would be the guinea pigs for every experiment.
+- **Why can raising 10% to 20% not remove anyone?** The bucket does not depend on the weights. 10% means buckets 0 to 999; 20% means buckets 0 to 1,999, which includes the first range.
+- **Why MurmurHash3 and not hashCode() or SHA-256?** It mixes similar keys well, is fast, and is reproducible in any language. SHA-256 is slower and its security guarantees are not needed. hashCode() mixes similar keys poorly and is a Java detail.
+- **What is the bug in `Math.abs(hash) % 10000`?** Math.abs(Integer.MIN_VALUE) is still negative, so one hash value gives a negative bucket. Plain `hash % 10000` is negative for every negative hash. `Integer.remainderUnsigned` treats the bits as unsigned and avoids both.
+- **Is modulo 10,000 of a 32-bit hash fair?** Almost. 2^32 is not a multiple of 10,000, so 7,296 buckets appear one extra time per 429,497. That is about 0.0002%, which is negligible here (it would matter for cryptography).
+- **What does a golden-vector test prove?** That the output has not changed. Changing the algorithm would silently move users between variations, so the build must fail instead.
+- **Why check the hash against published vectors as well as golden buckets?** The published values prove the implementation is MurmurHash3 and not some similar function; the golden buckets lock our own composition (separator, UTF-8, modulo).
+- **What bug does the ":" separator rule prevent?** ("a:b", "c") and ("a", "b:c") would hash the same text "a:b:c" and share a bucket by accident. The rule that flag keys have no colon removes the ambiguity.
+- **How did you know the test could fail?** I changed the separator from ":" to "-", saw all 9 golden tests fail, then reverted.
+
+### T1.4 Evaluator: questions and answers
+- **Walk me through how a flag is evaluated.** If the flag is off, serve the off variation. Otherwise go through the rules in order and serve the first match. Otherwise serve the fallthrough. A rollout serve uses the user's bucket to pick a split. The result carries the variation, its value and the reason.
+- **Why does an off flag skip the rules?** Switching a flag off is the kill switch and must be safe no matter what the rules say. It also means a broken rule cannot affect a flag that is off. A test proves it: the rule throws if it is ever called.
+- **Why first match wins?** It is predictable and easy to explain: order is priority, like firewall rules. The reason in the result names the exact rule.
+- **Why can a FlagDefinition not be built in an inconsistent state?** Illegal states are made unrepresentable. Checking once at construction means the hot evaluation path has no defensive branches and no way to hit "variation not found".
+- **Why pass the Bucketer into the constructor?** The evaluator depends on an interface (dependency inversion). Tests use a lambda to force a bucket and check the boundary cases without computing a hash, and one end-to-end test uses the real hash with the golden buckets.
+- **Why is the evaluator a pure function with no Spring?** It is trivial to test, cheap to benchmark (T1.7), and could be reused in a client SDK. Everything slow or stateful (database, cache) stays outside it.
+- **What happens if a condition throws?** It is not caught. Operators return NOT_APPLICABLE for bad input, so an exception means a bug; failing loudly beats serving a silently wrong variation. The alternative is fail-safe (serve the off variation and report an ERROR reason), which is a policy decision for the service layer in M2.
+- **What does the sealed Serve buy you?** The switches in FlagEvaluator and FlagDefinition are exhaustive with no default branch, so adding a new kind of serve is a compile error everywhere it must be handled.
+- **How did you know the disabled-flag test could fail?** I moved the off check after the rule loop, saw exactly that test fail, then reverted.
+
+### T1.5 Config parsing: questions and answers
+- **Why validate in Java and not with JSON Schema?** The hard rules are cross-field: weights must total 10,000, every variation named must exist, values must suit the operator. Those are simple in Java and awkward in a schema. Java also gives exact error paths and one place to test every rule.
+- **Why report every problem instead of the first?** The person editing a config fixes everything in one round trip. The cost is carrying on after an error, which is why the validator never builds objects until the document is clean.
+- **What do the limits protect against?** Cost and crashes. on paper 20 rules x 50 conditions x 100 values is 100,000 comparisons per evaluation, but the 64 KB size limit cuts that to about 10,000, depth 3 means no deep recursion or stack overflow, and 64 KB stops a huge document from eating memory when it is parsed.
+- **Why no regex operator and no expression language?** A user-supplied regex can take exponential time (ReDoS) and a scripting language is a code-injection door. A fixed set of operators can be validated, tested and bounded.
+- **Why reject unknown fields?** A typo such as `opperator` would otherwise be ignored and the rule would silently never match. Rejecting it turns a silent bug into a clear error. The cost is less forward compatibility, which is acceptable for a versioned API.
+- **Why parse into plain maps and then validate, and only then build objects?** "Parse, don't validate" in two steps: the validator can look at the whole document without half-built objects, and the builder can assume a valid shape, so it cannot fail halfway.
+- **Why does the validator ask the operator whether a semver value is valid?** It keeps one definition of "valid version" (the operator's). The trade-off is that the validator now relies on the operator's NOT_APPLICABLE behaviour.
+- **What are the known weaknesses?** Duplicate keys in one JSON object are not flagged (last wins), which is a known source of parser-differential bugs; and the value-kind table repeats knowledge held by the operators. Both are written down, and cheap to fix later.
+- **How do you know the limit checks are right and not off by one?** Each limit has a test at the limit (accepted) and one over it (rejected). I changed `>` to `>=` once to see the "accepts twenty rules" test fail.
+
+### T1.6 Property tests: questions and answers
+- **What is a property test, and how does it differ from an example test?** An example test checks one input. A property test states a rule for all inputs ("ramping a rollout up never removes a user") and checks it on thousands of generated inputs.
+- **Which properties did you test and why?** Determinism and range (the bucket is a pure function), flag independence (an experiment on one flag must not bias another), ramp monotonicity (the promise to users: raising 10% to 20% never takes the feature away), accuracy (a 25% rollout really reaches about 25%), and exact partitioning (every bucket belongs to exactly one split).
+- **How do you test randomness without flaky tests?** Fix the seed so the data never changes, and use statistical bounds from the binomial distribution: the standard deviation of a count is sqrt(N*p*(1-p)), and I allow five of them.
+- **Why a fixed seed? Doesn't that test the same inputs forever?** Yes, that is the trade-off: perfect reproducibility instead of exploring new inputs each run. A library like jqwik can print a random seed on failure and shrink failing inputs to a minimal case; I chose zero dependencies.
+- **Do the tests actually catch bugs?** I broke the code on purpose in two ways. Forgetting the flag key is caught only by the "unrelated users" property, and an off-by-one at a split boundary is caught only by the exact-partition property. Neither is caught by the ramp test, so the properties complement each other.
+- **How did you pick tolerance values?** Five standard deviations. Wide enough that a correct implementation essentially never fails, narrow enough that a real bug (such as ignoring the flag key, which is off by 25,000 users against a tolerance of about 685) is far outside it.
+
+### T1.7 Benchmark: questions and answers
+- **Why JMH and not a loop with System.nanoTime?** The JVM compiles hot code while it runs, may delete work whose result is unused, and may fold constants. JMH warms the code up, runs each benchmark in a fresh JVM (a fork), and gives results back so nothing is optimised away. A hand-made loop usually measures the wrong thing.
+- **What did you measure?** One flag evaluation in four cases: the hash alone, a rollout-only flag, a typical flag with two rules, and the largest config the limits allow. The numbers and machine are in `docs/benchmarks/m1-baseline.md`.
+- **What was the target and did you meet it?** At most 20 microseconds for a typical flag. The measured result is recorded next to the target in the baseline file. The evaluator makes no database calls, so this is pure CPU work.
+- **Why is the largest-config benchmark interesting?** It shows the worst case an attacker or a careless user can create within the limits. While building it I found my own ADR overstated that worst case (100,000 comparisons): the 64 KB size limit allows only about 10,000. I corrected the ADR.
+- **How do you read a JMH result?** Score is the average time per call; Error is the 99.9% confidence interval. A large error means noise, so rerun on a quiet machine. Only compare numbers taken on the same machine.
+- **Why is the benchmark not in CI?** Shared CI machines are noisy, so a threshold would fail at random. The benchmark is run by hand and the baseline is recorded, so a future change can be compared against it.
+- **Why did you need to configure the annotation processor?** JMH generates code at compile time. Since Java 22 javac does not run processors found on the classpath unless told to, so the pom names it explicitly.

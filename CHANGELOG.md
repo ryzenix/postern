@@ -1,0 +1,27 @@
+# Changelog
+
+All notable changes are recorded here, newest first. The format follows Keep a Changelog and the versions follow Semantic Versioning.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-20
+
+### Added
+- The flag evaluation engine (package `evaluation`): a validated flag model, 14 rule operators with a three-valued outcome (match, no match, not applicable), an AND/OR condition tree, and `FlagEvaluator`, which serves the off variation, then the first matching rule, then the fallthrough.
+- Percentage rollouts through MurmurHash3 bucketing into 10,000 buckets, so a user gets the same answer every time and a ramp-up never removes anyone.
+- JSON rule parsing and validation (`RuleParser`, `RuleValidator`) with JSON-path error messages and limits: 64 KB, 20 rules, 50 conditions per rule, 100 values per condition and nesting depth 3.
+- Property tests for bucketing, with a fixed seed, and a JMH benchmark with a recorded baseline in `docs/benchmarks/`.
+- Architecture decision records 0001, 0002, 0003, 0004, 0005, 0015 and 0016, a decision log and interview notes.
+- Docker Compose can run the app together with the database (`--profile app`).
+
+### Changed
+- The Java package and the Maven group are now `io.github.ryzenix` (the GitHub account was renamed).
+
+## [0.1.0] - 2026-12-07
+
+### Added
+- Spring Boot 4.2 service skeleton on Java 25 with PostgreSQL 17, Flyway and Testcontainers.
+- `GET /v1/ping`, request IDs in logs and headers, and RFC 9457 Problem Details errors.
+- Architecture tests (ArchUnit), a database smoke test and UTC build settings.
+- GitHub Actions CI (`build` and `docker`), Dependabot for Actions and a multi-stage Dockerfile.
+- First deployment on Render with a Neon database.

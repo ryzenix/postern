@@ -1,4 +1,17 @@
 services:
+  app:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/postern
+      SPRING_DATASOURCE_USERNAME: postern
+      SPRING_DATASOURCE_PASSWORD: postern
+    ports:
+      - "8080:8080"
   postgres:
     image: postgres:17
     container_name: postern-postgres
