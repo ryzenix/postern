@@ -75,3 +75,16 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Annotation processor named explicitly with `annotationProcessorPaths` for test compilation only: since Java 22 the compiler does not run processors it merely finds on the classpath.
 - Four cases: hash only, rollout only, the plan's example flag, and the largest config the limits allow. Baseline numbers live in `docs/benchmarks/m1-baseline.md`.
 - Correction to ADR 0004: the worst case is about 10,000 comparisons, not 100,000, because the 64 KB size limit bites first.
+
+## Milestone M2: identity and tenancy
+
+### T2.1 Migration V1: identity and tenancy
+- One migration, `V1__identity_and_tenancy.sql`, creates the six tables from the plan: users, organizations, memberships, projects, environments and sdk_keys. Flags and the audit log come later in V2 and V3.
+- Primary keys are UUIDs created by the application, so there are no database defaults for ids and related rows can be built before any insert.
+- Email uniqueness is a unique index on `lower(email)`, so the database settles two simultaneous registrations. Organization slugs and project and environment keys must match `^[a-z0-9][a-z0-9-]{1,62}$` (2 to 63 characters).
+- Roles (OWNER, EDITOR, VIEWER) and SDK key types (SERVER, CLIENT) are text columns with CHECK constraints, not PostgreSQL enum types, so a later migration can add a value with a simple constraint change.
+- Deleting an organization cascades through memberships, projects, environments and SDK keys. Deleting a user removes only their memberships.
+- SDK keys store only a unique hash and a short prefix, never the key itself.
+- `MigrationV1Test` (21 test cases, tagged `integration`) checks every constraint on a real PostgreSQL 17. It cleans up by hand because a failed statement aborts a PostgreSQL transaction, so a rollback-per-test would hide the next check. I proved it can fail by adding `'ADMIN'` to the allowed roles and watching exactly one test fail.
+- Totals after T2.1: 196 fast tests, 220 with the integration tests.
+- Open question for T2.3: the database does not stop an organization from losing its last OWNER (for example if that user is deleted). The service layer will need to guard it.
