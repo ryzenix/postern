@@ -144,3 +144,17 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 - **How do you read a JMH result?** Score is the average time per call; Error is the 99.9% confidence interval. A large error means noise, so rerun on a quiet machine. Only compare numbers taken on the same machine.
 - **Why is the benchmark not in CI?** Shared CI machines are noisy, so a threshold would fail at random. The benchmark is run by hand and the baseline is recorded, so a future change can be compared against it.
 - **Why did you need to configure the annotation processor?** JMH generates code at compile time. Since Java 22 javac does not run processors found on the classpath unless told to, so the pom names it explicitly.
+
+## Milestone M2: identity and tenancy
+
+### T2.1 Migration V1: questions and answers
+- **Why UUID primary keys, created by the application?** The application can create an ID before inserting, so related rows and tests need no round trip. UUIDs are also not guessable in URLs, while sequential numbers invite someone to try the next one. The cost is 16 bytes per key and random insert order in the index; time-ordered UUIDs (version 7) are the fix if that ever matters.
+- **Why a unique index on `lower(email)` and not a check in the Java code?** Two people registering at the same moment can both pass a Java check before either insert lands. Only the database can enforce uniqueness atomically. Lower-casing makes `Ada@Example.com` and `ada@example.com` the same account.
+- **Why constraints in the database when Java already validates?** The database is the last line of defence for every code path, including future scripts and other services. The constraints cost nothing at runtime, and a test proves each one refuses bad data.
+- **Why is the key of `memberships` the pair (user, organization)?** It enforces one role per person per organization without a separate id column. The index on `organization_id` serves "list the members of an organization", because the primary key index starts with the user.
+- **Why `ON DELETE CASCADE` all the way down?** Deleting an organization must not leave orphan projects, environments or keys. The trade-off is that a delete is irreversible and wide, which is acceptable for an MVP and is why soft delete and a confirmation step are later options. Deleting a user removes only their memberships, not the organization.
+- **Why store only a hash and a prefix of an SDK key?** A leaked database should not leak working keys. The hash (unique, indexed) finds the key quickly, and the prefix lets people recognise which key is which in a list.
+- **Why must you never edit a migration after it has been merged?** Flyway stores a checksum of every applied migration and refuses to start if one changed. The cure is always a new `V2` file.
+- **Why test constraints on a real PostgreSQL and not a mock or H2?** Constraints, case rules and cascades exist only in the real engine. Testcontainers runs the same major version as production.
+- **Why do the migration tests clean up by hand instead of rolling back a transaction?** In PostgreSQL a failed statement aborts the whole transaction, so the next check in the same test would fail for the wrong reason. Each test deletes its rows in `@AfterEach` instead.
+- **How did you know the tests could fail?** I added `'ADMIN'` to the allowed roles in the check constraint, saw exactly `membershipRoleMustBeKnown` fail, then reverted.

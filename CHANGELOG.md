@@ -4,6 +4,9 @@ All notable changes are recorded here, newest first. The format follows Keep a C
 
 ## [Unreleased]
 
+### Added
+- Database migration V1: users, organizations, memberships, projects, environments and SDK keys.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
