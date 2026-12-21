@@ -6,6 +6,11 @@ All notable changes are recorded here, newest first. The format follows Keep a C
 
 ### Added
 - Database migration V1: users, organizations, memberships, projects, environments and SDK keys.
+- Accounts: `POST /v1/auth/register`, `POST /v1/auth/login` (a JWT valid for 60 minutes) and `GET /v1/me`. Passwords are hashed with BCrypt.
+- Every route except ping, auth and health now needs a bearer token; security errors use the same Problem Details format.
+
+### Changed
+- The production profile now requires the `POSTERN_JWT_SECRET` environment variable (at least 32 bytes). Without it the app does not start.
 
 ## [0.2.0] - 2026-12-20
 
