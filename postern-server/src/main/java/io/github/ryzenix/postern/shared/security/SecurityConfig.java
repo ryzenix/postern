@@ -12,6 +12,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)
@@ -45,5 +47,10 @@ public class SecurityConfig {
         // Checks the expiry time and the issuer as well as the signature.
         decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(props.issuer()));
         return decoder;
+    }
+    @Bean
+    PasswordEncoder passwordEncoder() {
+        // Strength 12: each hash costs about a quarter of a second, which slows password guessing a lot.
+        return new BCryptPasswordEncoder(12);
     }
 }
