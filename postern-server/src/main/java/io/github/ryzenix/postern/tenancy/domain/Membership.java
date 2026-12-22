@@ -43,4 +43,8 @@ public class Membership {
     public Instant getCreatedAt() {
         return createdAt;
     }
+
+    public void changeRole(Role newRole) {
+        this.role = newRole;
+    }
 }

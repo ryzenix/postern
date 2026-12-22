@@ -12,6 +12,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
 /** Small helpers shared by the integration tests. */
 public final class TestApi {
@@ -53,5 +55,16 @@ public final class TestApi {
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(json));
+    }
+    
+    public static ResultActions patchAs(MockMvc mvc, String token, String path, String json) throws Exception {
+        return mvc.perform(patch(path)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    public static ResultActions deleteAs(MockMvc mvc, String token, String path) throws Exception {
+        return mvc.perform(delete(path).header("Authorization", "Bearer " + token));
     }
 }
