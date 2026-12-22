@@ -26,4 +26,8 @@ public interface MembershipRepository extends JpaRepository<Membership, Membersh
             order by o.name
             """)
     List<OrganizationAccess> findAccessibleTo(@Param("userId") UUID userId);
+
+    List<Membership> findByIdOrganizationIdOrderByCreatedAt(UUID organizationId);
+
+    long countByIdOrganizationIdAndRole(UUID organizationId, Role role);
 }
