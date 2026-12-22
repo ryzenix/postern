@@ -104,3 +104,19 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Known gaps: no rate limiting or lockout on login (it is not in the M2 plan, and it would need a shared counter); no refresh tokens or logout, so a token lives until it expires; no email verification or password reset.
 - Totals after T2.2: 209 fast tests, 260 with the integration tests.
 - I proved two tests can fail: deleting the dummy-hash check failed exactly `anUnknownEmailStillSpendsAHashCheck`, and making `/me` return the first user failed exactly `eachCallerSeesOnlyTheirOwnAccount`.
+
+
+### T2.3 Organizations, members and the access policy
+- New package `tenancy` (domain, service, web). `tenancy` never imports `identity`; `identity` may import `tenancy`. What tenancy needs from people (find a user by email, names for the member list) is an interface, `UserDirectory`, that `identity` implements (`IdentityUserDirectory`). The ArchUnit no-cycles rule enforces the direction.
+- `AccessPolicy.requireRole(userId, orgSlug, minimumRole)` is the only place that checks roles; controllers never do. One query finds the organization and the caller's role together. It returns nothing for an unknown organization and for a non-member, so both give the same 404 "Organization not found." A member with too low a role gets 403 `FORBIDDEN`, thrown as our own `ForbiddenException` (not Spring's exception, which the catch-all handler would turn into a 500).
+- Roles rank VIEWER < EDITOR < OWNER by the order of the enum; `Role.atLeast` compares them.
+- Creating an organization: the slug must match the same pattern as the database CHECK (2 to 63 lower-case letters, digits and hyphens); the creator becomes OWNER in the same transaction; a taken slug is 409 `KEY_TAKEN`, and the unique constraint settles two creations at the same moment. URLs use slugs, not UUIDs, and the 201 carries a Location header.
+- Members: adding is by email for an existing user. An unknown email is 404 and an existing member is 409 `CONFLICT`. This tells an OWNER whether an email has an account; I accept that because the plan says "adds an existing user by email". PATCH changes a role and DELETE removes a member. Demoting or removing the last OWNER is 409 `LAST_OWNER`; an owner can leave when another owner remains.
+- Concurrency: every membership change checks the caller's role, locks the organization row (`SELECT ... FOR UPDATE`) and checks again. The first check turns outsiders away without touching the lock. The second is the one that counts, because another owner may have changed this caller's role while the request waited. The owner count is read after the lock, so two owners demoting each other cannot both succeed: one gets 200 and the other 403.
+- The last-owner rule lives in the service, not in the database (the open question from T2.1). A database rule would need a trigger, and the lock is simple and tested.
+- `GET /v1/me` now lists the caller's organizations with the caller's role in each.
+- Known gap: a valid token for a user who was deleted directly in the database fails with a 500 when creating an organization (the membership row breaks the foreign key). There is no delete-user feature, so I left it.
+- ADRs 0006 (JWT, BCrypt, roles not in the token) and 0007 (shared schema, scoped queries) are written now; 0008 (SDK keys) comes with T2.5.
+- Shared test helper `support/TestApi` (sign up, log in, send with a token) is used by every integration test from here on.
+- Totals after T2.3: 228 fast tests, 307 with the integration tests.
+- Proofs I ran: letting any user match any organization failed exactly `aNonMemberAndAnUnknownSlugLookIdentical`; a role check that never forbids failed exactly `aMemberWithTooLowARoleIsForbidden`; changing `<= 1` to `< 1` failed the two last-owner unit tests; removing the lock failed the concurrency test in round 0; making `/me` return no organizations failed exactly `meListsMyOrganizationsWithMyRoleInEach`.
