@@ -11,6 +11,7 @@ All notable changes are recorded here, newest first. The format follows Keep a C
 - Organizations and members: `POST /v1/orgs`, `GET /v1/orgs`, `GET /v1/orgs/{org}` and `GET`, `POST`, `PATCH`, `DELETE` on `/v1/orgs/{org}/members`, with the roles OWNER, EDITOR and VIEWER. One `AccessPolicy` decides every request; non-members get 404, and an organization always keeps at least one OWNER.
 - `GET /v1/me` now also lists the caller's organizations with the caller's role in each.
 - Architecture decision records 0006 (sign-in and roles) and 0007 (shared schema, scoped queries).
+- Projects: `POST /v1/orgs/{org}/projects` (creates the environments `dev`, `staging` and `prod`), `GET /v1/orgs/{org}/projects` (paged), `GET /v1/orgs/{org}/projects/{project}` and `GET .../environments`.
 
 ### Changed
 - The production profile now requires the `POSTERN_JWT_SECRET` environment variable (at least 32 bytes). Without it the app does not start.
