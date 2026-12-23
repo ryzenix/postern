@@ -11,6 +11,7 @@ import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.ProjectRepository;
 import io.github.ryzenix.postern.tenancy.domain.ProjectView;
 import io.github.ryzenix.postern.tenancy.domain.Role;
+import io.github.ryzenix.postern.tenancy.domain.EnvironmentAccess;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 
 @Service
 public class ProjectService {
@@ -91,6 +93,24 @@ public class ProjectService {
                 .map(e -> new EnvironmentView(
                         e.getId(), e.getEnvironmentKey(), e.getName(), e.getConfigVersion(), e.getCreatedAt()))
                 .toList();
+    }
+
+    /** Role check, then the project inside that organization, then the environment inside that project. */
+    @Transactional(readOnly = true)
+    public EnvironmentAccess requireEnvironment(
+            UUID callerId, String orgSlug, String projectKey, String environmentKey, Role minimumRole) {
+        ProjectAccess project = requireProject(callerId, orgSlug, projectKey, minimumRole);
+        Environment environment = environments
+                .findByProjectIdAndEnvironmentKey(project.project().id(), environmentKey)
+                .orElseThrow(() -> new NotFoundException("Environment not found."));
+        return new EnvironmentAccess(
+                project,
+                new EnvironmentView(
+                        environment.getId(),
+                        environment.getEnvironmentKey(),
+                        environment.getName(),
+                        environment.getConfigVersion(),
+                        environment.getCreatedAt()));
     }
 
     private static ProjectView view(Project project) {
