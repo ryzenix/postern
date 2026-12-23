@@ -206,3 +206,18 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 - **Why is the Java field called `projectKey` and not `key`?** `KEY` is a keyword in the query language Hibernate uses, so a derived query on a property named `key` is risky. The column is still `key`; only the Java name differs.
 - **Why did you leave adding and deleting environments for later?** The plan says a new environment gets a disabled config for every existing flag, and flags do not exist yet. Building the endpoint now would mean building it twice.
 - **How did you know the tests could fail?** I removed the millisecond offsets and exactly the ordering test failed; I let a VIEWER create projects and exactly the viewer test failed.
+
+
+### T2.5 SDK keys: questions and answers
+- **Why store a hash and not the key?** If the database or a backup leaks, the attacker gets hashes, which cannot be turned back into working keys. The full key exists only in the response that creates it. The price is that a lost key cannot be shown again; you create a new one and revoke the old one.
+- **Why SHA-256 and not BCrypt, since you used BCrypt for passwords?** BCrypt is slow on purpose to protect weak secrets that people choose, which an attacker can guess. An SDK key is 256 random bits, so guessing is hopeless and slowness adds nothing. A salted slow hash also cannot be searched, and we must find a key by its hash on every SDK request. Different secret, different tool.
+- **Why show the key only once?** It follows from hashing: after creation the server no longer knows the key. It is also the safer habit, like GitHub tokens, because a list screen or a log can never leak what is not there.
+- **What is the prefix for?** To recognise which key is which in a list (`pst_srv_Ab3x`) without showing anything usable. Four random characters are 24 of 256 bits, so it gives nothing away.
+- **Why base64url and 32 bytes?** 32 random bytes are 256 bits, far beyond guessing. Base64url uses only letters, digits, `-` and `_`, so the key is safe in a header, a URL or an environment variable, and without padding it is exactly 43 characters.
+- **How does revoking work, and why keep the row?** `DELETE` sets `revoked_at`. Keeping the row lets the SDK filter later answer "this key was revoked" instead of "unknown", and keeps an audit trail. Revoking twice is harmless and keeps the first time.
+- **Why is the key id looked up inside the environment from the URL?** Otherwise anyone with EDITOR in one environment could revoke a key of another environment, or another organization, by guessing or reusing an id. That is an IDOR. A test uses a real key id under the wrong environment and expects 404.
+- **Why two key types?** SERVER keys live on servers and may read the whole config. CLIENT keys end up in browsers and phones, where users can read them, so they may only evaluate and never see rules. The type is stored now and enforced in M4.
+- **Why does `Cache-Control: no-store` matter here?** The creation response contains a secret. A browser, proxy or CDN must never keep a copy. Spring Security sends the header by default, and a test checks it so nobody removes it by accident.
+- **How do you keep keys out of logs?** The classes that hold a key mask it in `toString()`, and nothing logs request or response bodies. The database never has it.
+- **How would you rotate a key?** Create a second key, deploy it to the app, then revoke the first. Several keys can be active in one environment, so there is no downtime.
+- **How did you know the tests could fail?** I changed the generator to return the full key as the "hash" and exactly the hash tests failed; I replaced the scoped lookup with a plain `findById` and exactly the cross-environment test failed.

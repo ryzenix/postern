@@ -133,3 +133,16 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Responses show keys and names, not ids.
 - Totals after T2.4: 237 fast tests, 332 with the integration tests.
 - Proofs I ran: removing the one-millisecond stamps failed exactly `creatingAProjectCreatesDevStagingAndProdInThatOrder`; letting a VIEWER create failed exactly `aViewerCannotCreateAProject`.
+
+
+### T2.5 SDK keys
+- New package `sdk` (domain, service, web). It depends on `tenancy`; `tenancy` never imports `sdk`. `ProjectService.requireEnvironment` (role check, then the project inside the organization, then the environment inside the project) is now the one way to reach an environment, and the M3 configs will use it too.
+- A key is `pst_srv_` (SERVER) or `pst_cli_` (CLIENT) followed by 32 bytes from `SecureRandom` in base64url without padding (43 characters). Only the SHA-256 hash (hex, unique) and the first 12 characters (the prefix) are stored. The full key appears once, in the 201 response. Spring Security's default headers already send `Cache-Control: no-store`, and a test checks it. The classes that hold a key mask it in `toString()`.
+- SHA-256 and not BCrypt: the key is 256 random bits, so it cannot be guessed and a slow hash adds nothing, and the hash has to be searchable because M4 looks a key up on every SDK request. A salted BCrypt hash cannot be searched. (Weak secrets such as passwords are the opposite case.)
+- Revoking is `DELETE`, which sets `revoked_at` and keeps the row, so later code can tell "revoked" from "never existed". Revoking again returns 204 and keeps the first time.
+- A key id is looked up only inside the environment from the URL. A real key id under another environment is 404 "SDK key not found."
+- EDITOR creates and revokes; VIEWER lists. The list is newest first and shows name, type, prefix, creation time and revocation time, never the key or the hash. Revoked keys stay in the list.
+- Not built yet: the filter that checks a key on SDK requests (T4.1) and its cache, so "revoked" only matters to the API once M4 exists. There is no limit on keys per environment, no expiry and no rotate endpoint (create a new key, then revoke the old one). I recorded these as known gaps.
+- ADR 0008 (SDK keys) is written with this task.
+- Totals after T2.5: 247 fast tests, 354 with the integration tests.
+- Proofs I ran: storing the full key instead of the hash failed exactly the generator hash test and the service storage test; looking a key up by id alone failed exactly `aKeyFromAnotherEnvironmentIsNotFound`.
