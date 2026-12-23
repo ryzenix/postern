@@ -120,3 +120,16 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Shared test helper `support/TestApi` (sign up, log in, send with a token) is used by every integration test from here on.
 - Totals after T2.3: 228 fast tests, 307 with the integration tests.
 - Proofs I ran: letting any user match any organization failed exactly `aNonMemberAndAnUnknownSlugLookIdentical`; a role check that never forbids failed exactly `aMemberWithTooLowARoleIsForbidden`; changing `<= 1` to `< 1` failed the two last-owner unit tests; removing the lock failed the concurrency test in round 0; making `/me` return no organizations failed exactly `meListsMyOrganizationsWithMyRoleInEach`.
+
+
+### T2.4 Projects and default environments
+- `POST /v1/orgs/{org}/projects` (EDITOR) creates the project and its three environments, `dev`, `staging` and `prod` (named Development, Staging and Production), in one transaction in `ProjectService`, not seeded in SQL (as the plan says). If an environment cannot be created, the project is rolled back too.
+- The three environments are stamped one millisecond apart. The table has no position column (V1 is frozen), and equal timestamps would list them alphabetically (dev, prod, staging). Environments are listed oldest first.
+- Project keys are unique per organization (a unique constraint on organization and key). A taken key is 409 `KEY_TAKEN`; the same key in another organization is fine. The key pattern is the same as the database CHECK; it is written in two request classes now, and I may share it later.
+- `ProjectService.requireProject(userId, orgSlug, projectKey, minimumRole)` is the only way to reach a project. It checks the role first and looks the project up inside that organization only. An unknown project is 404 "Project not found."; a non-member still gets "Organization not found." T2.5 and M3 build on it.
+- Lists use `?page=0&size=20`, size 1 to 100, and return `{ items, page, size, totalItems }` (`PageResponse` and `Paging` in `shared.web`). Out-of-range values are 400 `INVALID_PAGE` and are not silently clamped, so a client bug shows up at once. Projects are ordered by key so pages are stable. The paging values are checked before the access check, which reveals nothing.
+- The Java fields are `projectKey` and `environmentKey` (column `key`), so the query language cannot confuse them with its own `KEY` keyword.
+- Left for M3: `POST` and `DELETE` for environments. The plan says adding an environment "adds a disabled config for every existing flag", and flags do not exist yet. I did not build half of it.
+- Responses show keys and names, not ids.
+- Totals after T2.4: 237 fast tests, 332 with the integration tests.
+- Proofs I ran: removing the one-millisecond stamps failed exactly `creatingAProjectCreatesDevStagingAndProdInThatOrder`; letting a VIEWER create failed exactly `aViewerCannotCreateAProject`.
