@@ -146,3 +146,15 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - ADR 0008 (SDK keys) is written with this task.
 - Totals after T2.5: 247 fast tests, 354 with the integration tests.
 - Proofs I ran: storing the full key instead of the hash failed exactly the generator hash test and the service storage test; looking a key up by id alone failed exactly `aKeyFromAnotherEnvironmentIsNotFound`.
+
+
+### T2.6 Access matrix
+- One test class, `AccessMatrixIntegrationTest`, holds a table with one row per endpoint: method, path, who may call it (public, signed in, or a minimum role) and a valid request body. Four checks run over the table. Anonymous callers get 401 on every protected endpoint. An outsider gets 404 on every organization endpoint. A role below the minimum gets 403 with code `FORBIDDEN`. A role at or above the minimum is not turned away.
+- The outsider is not a stranger with no organization: it is the OWNER of a different organization (`dans-co`). That is the realistic attack, a valid user of one tenant reaching into another. A second test calls acme's project, environments and SDK keys through the URL of `dans-co` and expects 404, which catches a lookup by project key that forgets the organization.
+- "Looks identical" is tested, not assumed. For each organization endpoint the 404 for a real organization the caller is not in is compared with the 404 for a slug that does not exist: same `type`, `title`, `status`, `code` and `detail`. The request id and the path may differ.
+- A completeness guard asks Spring for every handler method in our packages and requires each one to be in the table, in both directions. A new endpoint fails the build until someone states who may call it; a removed endpoint fails it until the row goes. Only our own packages count, so the OpenAPI endpoints added in T2.7 do not need rows.
+- The table sends valid bodies. Bean validation runs before the controller method, so an invalid body would answer 400 before the role check and hide a missing check.
+- The data is created once for the class (`PER_CLASS`), not before each test, because signing up four users costs four BCrypt hashes at strength 12 and there are 68 cases.
+- Known limit: for roles at or above the minimum the test only checks "not 401, not 403, not 5xx". Whether the call then succeeds is proven by each feature's own tests. The matrix is about who is turned away.
+- Totals after T2.6: 247 fast tests, 422 with the integration tests.
+- Proofs I ran: deleting one row failed exactly the completeness guard; changing both SDK-key writes to need only VIEWER failed exactly the two VIEWER-below-minimum rows for those endpoints.
