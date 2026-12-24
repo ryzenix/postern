@@ -23,6 +23,7 @@
 		<java.version>25</java.version>
 		<archunit.version>1.5.1</archunit.version>
 		<jmh.version>1.37</jmh.version>
+                <springdoc.version>3.2.0</springdoc.version>
 	</properties>
 	<dependencies>
 	<dependency>
@@ -115,6 +116,11 @@
 			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
+	        <dependency>
+	                <groupId>org.springdoc</groupId>
+	                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+	                <version>${springdoc.version}</version>
+	        </dependency>
 	</dependencies>
 
 <build>
