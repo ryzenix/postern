@@ -13,6 +13,7 @@ All notable changes are recorded here, newest first. The format follows Keep a C
 - Architecture decision records 0006 (sign-in and roles), 0007 (shared schema, scoped queries) and 0008 (SDK keys).
 - Projects: `POST /v1/orgs/{org}/projects` (creates the environments `dev`, `staging` and `prod`), `GET /v1/orgs/{org}/projects` (paged), `GET /v1/orgs/{org}/projects/{project}` and `GET .../environments`.
 - SDK keys: `POST`, `GET` and `DELETE` on `/v1/orgs/{org}/projects/{project}/environments/{env}/sdk-keys`. Keys are `pst_srv_` (SERVER) or `pst_cli_` (CLIENT) plus 32 random bytes; only a SHA-256 hash and a prefix are stored, and the full key is shown once.
+- API documentation: the OpenAPI description at `/v3/api-docs` and Swagger UI at `/swagger-ui.html` (both public), and a Postman collection with a Newman-checked flow in `docs/api` (register, sign in, organization, project, environments, SDK key).
 
 ### Changed
 - The production profile now requires the `POSTERN_JWT_SECRET` environment variable (at least 32 bytes). Without it the app does not start.
