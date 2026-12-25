@@ -158,3 +158,16 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Known limit: for roles at or above the minimum the test only checks "not 401, not 403, not 5xx". Whether the call then succeeds is proven by each feature's own tests. The matrix is about who is turned away.
 - Totals after T2.6: 247 fast tests, 422 with the integration tests.
 - Proofs I ran: deleting one row failed exactly the completeness guard; changing both SDK-key writes to need only VIEWER failed exactly the two VIEWER-below-minimum rows for those endpoints.
+
+
+### T2.7 OpenAPI and the first Postman folder
+- springdoc-openapi 3.2.0 (`springdoc-openapi-starter-webmvc-ui`): the 3.x line is the one for Spring Boot 4. It builds the OpenAPI description from the controllers at run time, so the description cannot drift from the code. The description is at `/v3/api-docs` and Swagger UI at `/swagger-ui.html`. Both are public, as the plan says, so `SecurityConfig` permits `/v3/api-docs`, `/v3/api-docs/**`, `/swagger-ui.html` and `/swagger-ui/**`.
+- `OpenApiConfig` (in `shared.web`) sets the title and a bearer-JWT security scheme and applies it to every operation. That gives Swagger UI an Authorize button that sends the access token from `POST /v1/auth/login`.
+- Known cosmetic gap: because the requirement is global, register and login also show a lock in Swagger UI although they are public. Per-operation security, response schemas for the error bodies and summaries are left for T5.3 (OpenAPI cleanup).
+- `OpenApiIntegrationTest` has three checks: the description is public and contains the bearer scheme; every endpoint of our own packages appears in the description (a new endpoint that springdoc fails to pick up is noticed); Swagger UI and its static files are reachable without a token.
+- Postman: `docs/api/postern.postman_collection.json` with the folder "M2 Identity and tenancy" (11 requests: register, log in, me, organization, list, project, environments, SDK key, list keys, revoke, and a call without a token that must give 401), `postern.local.postman_environment.json` (`baseUrl`) and a README. Test scripts store the token, organization slug, key id and key in collection variables, so the folder runs top to bottom. A new user and organization are made on every run, so it can be repeated.
+- The collection is also the smoke test: Newman (Postman's command-line runner) ran it against the real app, 11 requests and 16 assertions, twice in a row, all green. Running it in CI is a candidate for M5.
+- The committed collection holds no secrets: the initial values of `token`, `sdkKey` and `email` are empty and the password is the demo one. Exporting the collection again from the Postman app can include the "current values" from a run, token and key included, so never overwrite the file from an export without checking.
+- Not built yet: flag and config requests (M3), the SDK API (M4), the final export in T5.3.
+- Totals after T2.7: 247 fast tests, 425 with the integration tests. M2 is complete.
+- Proofs I ran: removing `/swagger-ui/**` from the permitted paths failed exactly `swaggerUiIsPublic`; changing the documented scheme from bearer to basic failed exactly the bearer-scheme test.
