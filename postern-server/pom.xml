@@ -10,7 +10,7 @@
 	</parent>
 	<groupId>io.github.ryzenix</groupId>
 	<artifactId>postern-server</artifactId>
-	<version>0.2.0</version>
+	<version>0.3.0</version>
 	<name>postern-server</name>
 	<description>Postern server: feature-flag management and evaluation API</description>
 	<licenses>
@@ -23,6 +23,7 @@
 		<java.version>25</java.version>
 		<archunit.version>1.5.1</archunit.version>
 		<jmh.version>1.37</jmh.version>
+                <springdoc.version>3.2.0</springdoc.version>
 	</properties>
 	<dependencies>
 	<dependency>
@@ -54,6 +55,14 @@
 			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+		<dependency>
 			<groupId>org.flywaydb</groupId>
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
@@ -84,6 +93,15 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+		<dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-validation</artifactId>
+        </dependency>
+		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-testcontainers</artifactId>
 			<scope>test</scope>
@@ -98,6 +116,11 @@
 			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
+	        <dependency>
+	                <groupId>org.springdoc</groupId>
+	                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+	                <version>${springdoc.version}</version>
+	        </dependency>
 	</dependencies>
 
 <build>

@@ -75,3 +75,99 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - Annotation processor named explicitly with `annotationProcessorPaths` for test compilation only: since Java 22 the compiler does not run processors it merely finds on the classpath.
 - Four cases: hash only, rollout only, the plan's example flag, and the largest config the limits allow. Baseline numbers live in `docs/benchmarks/m1-baseline.md`.
 - Correction to ADR 0004: the worst case is about 10,000 comparisons, not 100,000, because the 64 KB size limit bites first.
+
+## Milestone M2: identity and tenancy
+
+### T2.1 Migration V1: identity and tenancy
+- One migration, `V1__identity_and_tenancy.sql`, creates the six tables from the plan: users, organizations, memberships, projects, environments and sdk_keys. Flags and the audit log come later in V2 and V3.
+- Primary keys are UUIDs created by the application, so there are no database defaults for ids and related rows can be built before any insert.
+- Email uniqueness is a unique index on `lower(email)`, so the database settles two simultaneous registrations. Organization slugs and project and environment keys must match `^[a-z0-9][a-z0-9-]{1,62}$` (2 to 63 characters).
+- Roles (OWNER, EDITOR, VIEWER) and SDK key types (SERVER, CLIENT) are text columns with CHECK constraints, not PostgreSQL enum types, so a later migration can add a value with a simple constraint change.
+- Deleting an organization cascades through memberships, projects, environments and SDK keys. Deleting a user removes only their memberships.
+- SDK keys store only a unique hash and a short prefix, never the key itself.
+- `MigrationV1Test` (21 test cases, tagged `integration`) checks every constraint on a real PostgreSQL 17. It cleans up by hand because a failed statement aborts a PostgreSQL transaction, so a rollback-per-test would hide the next check. I proved it can fail by adding `'ADMIN'` to the allowed roles and watching exactly one test fail.
+- Totals after T2.1: 196 fast tests, 220 with the integration tests.
+- Open question for T2.3: the database does not stop an organization from losing its last OWNER (for example if that user is deleted). The service layer will need to guard it.
+
+
+### T2.2 Accounts, login and tokens
+- Spring Security with the JWT resource-server starter. Every route needs a valid token except `/v1/ping`, `/v1/auth/**` and the health endpoints, so a new route is protected unless someone opens it on purpose. CSRF protection is off because the API is stateless and uses no cookies: a browser never attaches the token by itself, so a forged page cannot use it.
+- Tokens are HS256 with only four claims: `sub` (the user id), `iss`, `iat` and `exp`. Lifetime is 60 minutes. Roles are not in the token; they are read from the database on each request, so a removed member loses access at once and not when the token expires. The cost is one lookup per request.
+- The signing secret comes from `POSTERN_JWT_SECRET` (at least 32 bytes). The dev profile has an obviously fake value; the prod profile has no default, so the app refuses to start without it. `JwtProperties` checks the length at startup, and its error message never contains the secret.
+- Passwords use BCrypt strength 12 (about a quarter of a second per hash) and must be 10 to 72 bytes. BCrypt ignores everything after byte 72, so longer passwords are rejected (`PASSWORD_TOO_LONG`) instead of being silently cut. The check counts bytes, not characters, because one emoji is 4 bytes. No composition rules (digits, symbols): length matters more.
+- Emails are trimmed and stored in lower case. Lookups use `lower(email)` so they match the unique index; Spring Data's derived `IgnoreCase` queries compare with `upper(...)`, which cannot use that index.
+- Register answers 409 `EMAIL_ALREADY_REGISTERED` for a taken email. This tells a stranger that the email has an account (user enumeration). I accept it because a sign-up form has to say so, and login stays uniform. Two simultaneous sign-ups are settled by the unique index (a `DataIntegrityViolationException` becomes the same 409).
+- Login has one failure, `INVALID_CREDENTIALS` (401), for an unknown email, a wrong password and a password over 72 bytes. An unknown email still runs one BCrypt check against a dummy hash, so response time does not reveal which emails exist. Login input is checked only for presence and size, never for email shape.
+- Security errors use the same Problem Details format as everything else: `UNAUTHENTICATED` (401, with `WWW-Authenticate: Bearer`) and `FORBIDDEN` (403). Validation failures are 400 `VALIDATION_FAILED` and list only field names and messages, never the submitted values. The request records mask the password in `toString()`.
+- `GET /v1/me` returns the user only; memberships join it in T2.3. A valid token for a deleted account gives 401, thrown as our own exception, because the catch-all handler would turn Spring's `AuthenticationException` into a 500.
+- Token signing lives in `shared.security` and accounts in `identity` (`domain`, `service`, `web`). `shared` never imports `identity`, because the ArchUnit rule forbids package cycles.
+- Known gaps: no rate limiting or lockout on login (it is not in the M2 plan, and it would need a shared counter); no refresh tokens or logout, so a token lives until it expires; no email verification or password reset.
+- Totals after T2.2: 209 fast tests, 260 with the integration tests.
+- I proved two tests can fail: deleting the dummy-hash check failed exactly `anUnknownEmailStillSpendsAHashCheck`, and making `/me` return the first user failed exactly `eachCallerSeesOnlyTheirOwnAccount`.
+
+
+### T2.3 Organizations, members and the access policy
+- New package `tenancy` (domain, service, web). `tenancy` never imports `identity`; `identity` may import `tenancy`. What tenancy needs from people (find a user by email, names for the member list) is an interface, `UserDirectory`, that `identity` implements (`IdentityUserDirectory`). The ArchUnit no-cycles rule enforces the direction.
+- `AccessPolicy.requireRole(userId, orgSlug, minimumRole)` is the only place that checks roles; controllers never do. One query finds the organization and the caller's role together. It returns nothing for an unknown organization and for a non-member, so both give the same 404 "Organization not found." A member with too low a role gets 403 `FORBIDDEN`, thrown as our own `ForbiddenException` (not Spring's exception, which the catch-all handler would turn into a 500).
+- Roles rank VIEWER < EDITOR < OWNER by the order of the enum; `Role.atLeast` compares them.
+- Creating an organization: the slug must match the same pattern as the database CHECK (2 to 63 lower-case letters, digits and hyphens); the creator becomes OWNER in the same transaction; a taken slug is 409 `KEY_TAKEN`, and the unique constraint settles two creations at the same moment. URLs use slugs, not UUIDs, and the 201 carries a Location header.
+- Members: adding is by email for an existing user. An unknown email is 404 and an existing member is 409 `CONFLICT`. This tells an OWNER whether an email has an account; I accept that because the plan says "adds an existing user by email". PATCH changes a role and DELETE removes a member. Demoting or removing the last OWNER is 409 `LAST_OWNER`; an owner can leave when another owner remains.
+- Concurrency: every membership change checks the caller's role, locks the organization row (`SELECT ... FOR UPDATE`) and checks again. The first check turns outsiders away without touching the lock. The second is the one that counts, because another owner may have changed this caller's role while the request waited. The owner count is read after the lock, so two owners demoting each other cannot both succeed: one gets 200 and the other 403.
+- The last-owner rule lives in the service, not in the database (the open question from T2.1). A database rule would need a trigger, and the lock is simple and tested.
+- `GET /v1/me` now lists the caller's organizations with the caller's role in each.
+- Known gap: a valid token for a user who was deleted directly in the database fails with a 500 when creating an organization (the membership row breaks the foreign key). There is no delete-user feature, so I left it.
+- ADRs 0006 (JWT, BCrypt, roles not in the token) and 0007 (shared schema, scoped queries) are written now; 0008 (SDK keys) comes with T2.5.
+- Shared test helper `support/TestApi` (sign up, log in, send with a token) is used by every integration test from here on.
+- Totals after T2.3: 228 fast tests, 307 with the integration tests.
+- Proofs I ran: letting any user match any organization failed exactly `aNonMemberAndAnUnknownSlugLookIdentical`; a role check that never forbids failed exactly `aMemberWithTooLowARoleIsForbidden`; changing `<= 1` to `< 1` failed the two last-owner unit tests; removing the lock failed the concurrency test in round 0; making `/me` return no organizations failed exactly `meListsMyOrganizationsWithMyRoleInEach`.
+
+
+### T2.4 Projects and default environments
+- `POST /v1/orgs/{org}/projects` (EDITOR) creates the project and its three environments, `dev`, `staging` and `prod` (named Development, Staging and Production), in one transaction in `ProjectService`, not seeded in SQL (as the plan says). If an environment cannot be created, the project is rolled back too.
+- The three environments are stamped one millisecond apart. The table has no position column (V1 is frozen), and equal timestamps would list them alphabetically (dev, prod, staging). Environments are listed oldest first.
+- Project keys are unique per organization (a unique constraint on organization and key). A taken key is 409 `KEY_TAKEN`; the same key in another organization is fine. The key pattern is the same as the database CHECK; it is written in two request classes now, and I may share it later.
+- `ProjectService.requireProject(userId, orgSlug, projectKey, minimumRole)` is the only way to reach a project. It checks the role first and looks the project up inside that organization only. An unknown project is 404 "Project not found."; a non-member still gets "Organization not found." T2.5 and M3 build on it.
+- Lists use `?page=0&size=20`, size 1 to 100, and return `{ items, page, size, totalItems }` (`PageResponse` and `Paging` in `shared.web`). Out-of-range values are 400 `INVALID_PAGE` and are not silently clamped, so a client bug shows up at once. Projects are ordered by key so pages are stable. The paging values are checked before the access check, which reveals nothing.
+- The Java fields are `projectKey` and `environmentKey` (column `key`), so the query language cannot confuse them with its own `KEY` keyword.
+- Left for M3: `POST` and `DELETE` for environments. The plan says adding an environment "adds a disabled config for every existing flag", and flags do not exist yet. I did not build half of it.
+- Responses show keys and names, not ids.
+- Totals after T2.4: 237 fast tests, 332 with the integration tests.
+- Proofs I ran: removing the one-millisecond stamps failed exactly `creatingAProjectCreatesDevStagingAndProdInThatOrder`; letting a VIEWER create failed exactly `aViewerCannotCreateAProject`.
+
+
+### T2.5 SDK keys
+- New package `sdk` (domain, service, web). It depends on `tenancy`; `tenancy` never imports `sdk`. `ProjectService.requireEnvironment` (role check, then the project inside the organization, then the environment inside the project) is now the one way to reach an environment, and the M3 configs will use it too.
+- A key is `pst_srv_` (SERVER) or `pst_cli_` (CLIENT) followed by 32 bytes from `SecureRandom` in base64url without padding (43 characters). Only the SHA-256 hash (hex, unique) and the first 12 characters (the prefix) are stored. The full key appears once, in the 201 response. Spring Security's default headers already send `Cache-Control: no-store`, and a test checks it. The classes that hold a key mask it in `toString()`.
+- SHA-256 and not BCrypt: the key is 256 random bits, so it cannot be guessed and a slow hash adds nothing, and the hash has to be searchable because M4 looks a key up on every SDK request. A salted BCrypt hash cannot be searched. (Weak secrets such as passwords are the opposite case.)
+- Revoking is `DELETE`, which sets `revoked_at` and keeps the row, so later code can tell "revoked" from "never existed". Revoking again returns 204 and keeps the first time.
+- A key id is looked up only inside the environment from the URL. A real key id under another environment is 404 "SDK key not found."
+- EDITOR creates and revokes; VIEWER lists. The list is newest first and shows name, type, prefix, creation time and revocation time, never the key or the hash. Revoked keys stay in the list.
+- Not built yet: the filter that checks a key on SDK requests (T4.1) and its cache, so "revoked" only matters to the API once M4 exists. There is no limit on keys per environment, no expiry and no rotate endpoint (create a new key, then revoke the old one). I recorded these as known gaps.
+- ADR 0008 (SDK keys) is written with this task.
+- Totals after T2.5: 247 fast tests, 354 with the integration tests.
+- Proofs I ran: storing the full key instead of the hash failed exactly the generator hash test and the service storage test; looking a key up by id alone failed exactly `aKeyFromAnotherEnvironmentIsNotFound`.
+
+
+### T2.6 Access matrix
+- One test class, `AccessMatrixIntegrationTest`, holds a table with one row per endpoint: method, path, who may call it (public, signed in, or a minimum role) and a valid request body. Four checks run over the table. Anonymous callers get 401 on every protected endpoint. An outsider gets 404 on every organization endpoint. A role below the minimum gets 403 with code `FORBIDDEN`. A role at or above the minimum is not turned away.
+- The outsider is not a stranger with no organization: it is the OWNER of a different organization (`dans-co`). That is the realistic attack, a valid user of one tenant reaching into another. A second test calls acme's project, environments and SDK keys through the URL of `dans-co` and expects 404, which catches a lookup by project key that forgets the organization.
+- "Looks identical" is tested, not assumed. For each organization endpoint the 404 for a real organization the caller is not in is compared with the 404 for a slug that does not exist: same `type`, `title`, `status`, `code` and `detail`. The request id and the path may differ.
+- A completeness guard asks Spring for every handler method in our packages and requires each one to be in the table, in both directions. A new endpoint fails the build until someone states who may call it; a removed endpoint fails it until the row goes. Only our own packages count, so the OpenAPI endpoints added in T2.7 do not need rows.
+- The table sends valid bodies. Bean validation runs before the controller method, so an invalid body would answer 400 before the role check and hide a missing check.
+- The data is created once for the class (`PER_CLASS`), not before each test, because signing up four users costs four BCrypt hashes at strength 12 and there are 68 cases.
+- Known limit: for roles at or above the minimum the test only checks "not 401, not 403, not 5xx". Whether the call then succeeds is proven by each feature's own tests. The matrix is about who is turned away.
+- Totals after T2.6: 247 fast tests, 422 with the integration tests.
+- Proofs I ran: deleting one row failed exactly the completeness guard; changing both SDK-key writes to need only VIEWER failed exactly the two VIEWER-below-minimum rows for those endpoints.
+
+
+### T2.7 OpenAPI and the first Postman folder
+- springdoc-openapi 3.2.0 (`springdoc-openapi-starter-webmvc-ui`): the 3.x line is the one for Spring Boot 4. It builds the OpenAPI description from the controllers at run time, so the description cannot drift from the code. The description is at `/v3/api-docs` and Swagger UI at `/swagger-ui.html`. Both are public, as the plan says, so `SecurityConfig` permits `/v3/api-docs`, `/v3/api-docs/**`, `/swagger-ui.html` and `/swagger-ui/**`.
+- `OpenApiConfig` (in `shared.web`) sets the title and a bearer-JWT security scheme and applies it to every operation. That gives Swagger UI an Authorize button that sends the access token from `POST /v1/auth/login`.
+- Known cosmetic gap: because the requirement is global, register and login also show a lock in Swagger UI although they are public. Per-operation security, response schemas for the error bodies and summaries are left for T5.3 (OpenAPI cleanup).
+- `OpenApiIntegrationTest` has three checks: the description is public and contains the bearer scheme; every endpoint of our own packages appears in the description (a new endpoint that springdoc fails to pick up is noticed); Swagger UI and its static files are reachable without a token.
+- Postman: `docs/api/postern.postman_collection.json` with the folder "M2 Identity and tenancy" (11 requests: register, log in, me, organization, list, project, environments, SDK key, list keys, revoke, and a call without a token that must give 401), `postern.local.postman_environment.json` (`baseUrl`) and a README. Test scripts store the token, organization slug, key id and key in collection variables, so the folder runs top to bottom. A new user and organization are made on every run, so it can be repeated.
+- The collection is also the smoke test: Newman (Postman's command-line runner) ran it against the real app, 11 requests and 16 assertions, twice in a row, all green. Running it in CI is a candidate for M5.
+- The committed collection holds no secrets: the initial values of `token`, `sdkKey` and `email` are empty and the password is the demo one. Exporting the collection again from the Postman app can include the "current values" from a run, token and key included, so never overwrite the file from an export without checking.
+- Not built yet: flag and config requests (M3), the SDK API (M4), the final export in T5.3.
+- Totals after T2.7: 247 fast tests, 425 with the integration tests. M2 is complete.
+- Proofs I ran: removing `/swagger-ui/**` from the permitted paths failed exactly `swaggerUiIsPublic`; changing the documented scheme from bearer to basic failed exactly the bearer-scheme test.

@@ -8,3 +8,7 @@ spring:
       connection-timeout: 20000
       # Neon suspends idle databases after 5 minutes, so recycle connections sooner.
       max-lifetime: 240000
+
+postern:
+  jwt:
+    secret: ${POSTERN_JWT_SECRET}

@@ -3,3 +3,7 @@ spring:
     url: jdbc:postgresql://localhost:5432/postern
     username: postern
     password: postern
+
+postern:
+  jwt:
+    secret: dev-only-secret-not-for-production-0123456789
