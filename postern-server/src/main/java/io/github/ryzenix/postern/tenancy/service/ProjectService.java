@@ -88,7 +88,12 @@ public class ProjectService {
 
     @Transactional(readOnly = true)
     public List<EnvironmentView> listEnvironments(UUID callerId, String orgSlug, String projectKey) {
-        ProjectAccess access = requireProject(callerId, orgSlug, projectKey, Role.VIEWER);
+        return environmentsOf(requireProject(callerId, orgSlug, projectKey, Role.VIEWER));
+    }
+
+    /** The environments of a project the caller has already been given access to. */
+    @Transactional(readOnly = true)
+    public List<EnvironmentView> environmentsOf(ProjectAccess access) {
         return environments.findByProjectIdOrderByCreatedAtAscEnvironmentKeyAsc(access.project().id()).stream()
                 .map(e -> new EnvironmentView(
                         e.getId(), e.getEnvironmentKey(), e.getName(), e.getConfigVersion(), e.getCreatedAt()))

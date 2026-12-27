@@ -67,7 +67,8 @@ class AccessMatrixIntegrationTest {
                     .replace("{project}", "web-store")
                     .replace("{env}", "prod")
                     .replace("{userId}", UNKNOWN_ID)
-                    .replace("{keyId}", UNKNOWN_ID);
+                    .replace("{keyId}", UNKNOWN_ID)
+                    .replace("{flag}", "no-such-flag");
         }
 
         @Override
@@ -109,7 +110,10 @@ class AccessMatrixIntegrationTest {
             role(Role.VIEWER, "GET", P + "/environments", null),
             role(Role.EDITOR, "POST", P + "/environments/{env}/sdk-keys", "{\"name\": \"matrix\", \"type\": \"SERVER\"}"),
             role(Role.VIEWER, "GET", P + "/environments/{env}/sdk-keys", null),
-            role(Role.EDITOR, "DELETE", P + "/environments/{env}/sdk-keys/{keyId}", null));
+            role(Role.EDITOR, "DELETE", P + "/environments/{env}/sdk-keys/{keyId}", null),
+            role(Role.EDITOR, "POST", P + "/flags", "{\"key\": \"matrix-flag\", \"name\": \"Matrix\", \"type\": \"BOOLEAN\"}"),
+            role(Role.VIEWER, "GET", P + "/flags", null),
+            role(Role.VIEWER, "GET", P + "/flags/{flag}", null));
 
     static Stream<Endpoint> protectedEndpoints() {
         return ENDPOINTS.stream().filter(e -> e.access() != Access.PUBLIC);
