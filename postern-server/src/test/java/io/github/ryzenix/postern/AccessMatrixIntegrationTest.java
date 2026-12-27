@@ -113,7 +113,9 @@ class AccessMatrixIntegrationTest {
             role(Role.EDITOR, "DELETE", P + "/environments/{env}/sdk-keys/{keyId}", null),
             role(Role.EDITOR, "POST", P + "/flags", "{\"key\": \"matrix-flag\", \"name\": \"Matrix\", \"type\": \"BOOLEAN\"}"),
             role(Role.VIEWER, "GET", P + "/flags", null),
-            role(Role.VIEWER, "GET", P + "/flags/{flag}", null));
+            role(Role.VIEWER, "GET", P + "/flags/{flag}", null),
+            role(Role.EDITOR, "PATCH", P + "/flags/{flag}", "{\"name\": \"Renamed\"}"),
+            role(Role.EDITOR, "POST", P + "/flags/{flag}/archive", null));
 
     static Stream<Endpoint> protectedEndpoints() {
         return ENDPOINTS.stream().filter(e -> e.access() != Access.PUBLIC);

@@ -1,5 +1,6 @@
 package io.github.ryzenix.postern.flags.service;
 
+import io.github.ryzenix.postern.flags.domain.FlagChanges;
 import io.github.ryzenix.postern.flags.domain.FlagRepository;
 import io.github.ryzenix.postern.flags.domain.FlagView;
 import io.github.ryzenix.postern.flags.domain.NewFlag;
@@ -61,7 +62,7 @@ public class FlagService {
     @Transactional(readOnly = true)
     public FlagView get(UUID callerId, String orgSlug, String projectKey, String flagKey) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.VIEWER);
-        return flags.find(access.project().id(), flagKey).orElseThrow(() -> new NotFoundException("Flag not found."));
+        return flags.find(access.project().id(), flagKey).orElseThrow(FlagService::flagNotFound);
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +70,34 @@ public class FlagService {
             UUID callerId, String orgSlug, String projectKey, boolean includeArchived, Pageable pageable) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.VIEWER);
         return flags.list(access.project().id(), includeArchived, pageable);
+    }
+
+    /** Changes the name and/or description. An archived flag is read-only. */
+    @Transactional
+    public FlagView update(UUID callerId, String orgSlug, String projectKey, String flagKey, FlagChanges changes) {
+        ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
+        UUID projectId = access.project().id();
+        FlagView flag = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
+        if (!flags.updateDetails(flag.id(), changes.name(), changes.description())) {
+            throw new ConflictException("FLAG_ARCHIVED", "An archived flag cannot be changed.");
+        }
+        return flags.find(projectId, flagKey).orElseThrow();
+    }
+
+    /** Archives the flag. Its variations and configs stay; the flag just stops being active. */
+    @Transactional
+    public FlagView archive(UUID callerId, String orgSlug, String projectKey, String flagKey) {
+        ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
+        UUID projectId = access.project().id();
+        FlagView flag = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
+        if (!flags.archive(flag.id())) {
+            throw new ConflictException("FLAG_ARCHIVED", "The flag is already archived.");
+        }
+        return flags.find(projectId, flagKey).orElseThrow();
+    }
+
+    private static NotFoundException flagNotFound() {
+        return new NotFoundException("Flag not found.");
     }
 
     private static ConflictException keyTaken() {

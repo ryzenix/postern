@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -58,7 +59,29 @@ public class FlagController {
             @PathVariable("org") String org,
             @PathVariable("project") String project,
             @PathVariable("flag") String flag) {
-        FlagView found = flags.get(CurrentUser.id(jwt), org, project, flag);
-        return ResponseEntity.ok().eTag(String.valueOf(found.version())).body(FlagResponse.from(found));
+        return ok(flags.get(CurrentUser.id(jwt), org, project, flag));
+    }
+
+    @PatchMapping("/{flag}")
+    public ResponseEntity<FlagResponse> update(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("org") String org,
+            @PathVariable("project") String project,
+            @PathVariable("flag") String flag,
+            @Valid @RequestBody UpdateFlagRequest request) {
+        return ok(flags.update(CurrentUser.id(jwt), org, project, flag, request.toChanges()));
+    }
+
+    @PostMapping("/{flag}/archive")
+    public ResponseEntity<FlagResponse> archive(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable("org") String org,
+            @PathVariable("project") String project,
+            @PathVariable("flag") String flag) {
+        return ok(flags.archive(CurrentUser.id(jwt), org, project, flag));
+    }
+
+    private static ResponseEntity<FlagResponse> ok(FlagView flag) {
+        return ResponseEntity.ok().eTag(String.valueOf(flag.version())).body(FlagResponse.from(flag));
     }
 }
