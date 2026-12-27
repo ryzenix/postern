@@ -103,6 +103,30 @@ public class FlagRepository {
                 .param("fallthrough", fallthroughJson)
                 .update();
     }
+        /**
+     * Changes the name and/or the description (null leaves a field alone) and bumps the version.
+     * Returns false if nothing was changed because the flag is archived.
+     */
+    public boolean updateDetails(UUID flagId, String name, String description) {
+        return jdbc.sql("UPDATE flags SET name = COALESCE(CAST(:name AS text), name),"
+                        + " description = COALESCE(CAST(:description AS text), description),"
+                        + " version = version + 1, updated_at = now()"
+                        + " WHERE id = :id AND archived_at IS NULL")
+                        .param("name", name)
+                        .param("description", description)
+                        .param("id", flagId)
+                        .update()
+                == 1;
+    }
+
+    /** Archives an active flag and bumps the version. Returns false if it was already archived. */
+    public boolean archive(UUID flagId) {
+        return jdbc.sql("UPDATE flags SET archived_at = now(), version = version + 1, updated_at = now()"
+                        + " WHERE id = :id AND archived_at IS NULL")
+                        .param("id", flagId)
+                        .update()
+                == 1;
+    }
 
     public Optional<FlagView> find(UUID projectId, String flagKey) {
         List<FlagRow> rows = jdbc.sql(SELECT_FLAGS + " WHERE project_id = :project AND key = :key")
