@@ -1,5 +1,6 @@
 package io.github.ryzenix.postern.flags.web;
 
+import static io.github.ryzenix.postern.support.TestApi.archiveAs;
 import static io.github.ryzenix.postern.support.TestApi.getAs;
 import static io.github.ryzenix.postern.support.TestApi.patchAs;
 import static io.github.ryzenix.postern.support.TestApi.postAs;
@@ -194,7 +195,7 @@ class FlagUpdateIntegrationTest {
 
     @Test
     void anEditorArchivesAFlag() throws Exception {
-        postAs(mvc, bob, FLAG + "/archive", "")
+        archiveAs(mvc, bob, FLAG)
                 .andExpect(status().isOk())
                 .andExpect(header().string("ETag", "\"2\""))
                 .andExpect(jsonPath("$.key").value("new-checkout"))
@@ -207,9 +208,9 @@ class FlagUpdateIntegrationTest {
 
     @Test
     void archivingTwiceIsAConflict() throws Exception {
-        postAs(mvc, bob, FLAG + "/archive", "").andExpect(status().isOk());
+        archiveAs(mvc, bob, FLAG).andExpect(status().isOk());
 
-        postAs(mvc, bob, FLAG + "/archive", "")
+        archiveAs(mvc, bob, FLAG)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("FLAG_ARCHIVED"));
 
@@ -218,7 +219,7 @@ class FlagUpdateIntegrationTest {
 
     @Test
     void anArchivedFlagCannotBeChanged() throws Exception {
-        postAs(mvc, bob, FLAG + "/archive", "").andExpect(status().isOk());
+        archiveAs(mvc, bob, FLAG).andExpect(status().isOk());
 
         patchAs(mvc, bob, FLAG, "{\"name\": \"Renamed\"}")
                 .andExpect(status().isConflict())
@@ -229,7 +230,7 @@ class FlagUpdateIntegrationTest {
 
     @Test
     void aViewerCannotArchiveAFlag() throws Exception {
-        postAs(mvc, cara, FLAG + "/archive", "")
+        archiveAs(mvc, cara, FLAG)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
@@ -246,7 +247,7 @@ class FlagUpdateIntegrationTest {
 
     @Test
     void archivingKeepsTheVariationsAndConfigs() throws Exception {
-        postAs(mvc, bob, FLAG + "/archive", "").andExpect(status().isOk());
+        archiveAs(mvc, bob, FLAG).andExpect(status().isOk());
 
         assertThat(count("variations")).isEqualTo(2L);
         assertThat(count("flag_configs")).isEqualTo(3L);

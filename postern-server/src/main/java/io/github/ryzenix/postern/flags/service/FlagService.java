@@ -72,28 +72,52 @@ public class FlagService {
         return flags.list(access.project().id(), includeArchived, pageable);
     }
 
-    /** Changes the name and/or description. An archived flag is read-only. */
+    /**
+     * Changes the name and/or description of the version the caller read ({@code ifMatch}). An archived flag
+     * is read-only.
+     */
     @Transactional
-    public FlagView update(UUID callerId, String orgSlug, String projectKey, String flagKey, FlagChanges changes) {
+    public FlagView update(
+            UUID callerId,
+            String orgSlug,
+            String projectKey,
+            String flagKey,
+            String ifMatch,
+            FlagChanges changes) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         UUID projectId = access.project().id();
         FlagView flag = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
-        if (!flags.updateDetails(flag.id(), changes.name(), changes.description())) {
-            throw new ConflictException("FLAG_ARCHIVED", "An archived flag cannot be changed.");
+        long expected = VersionCheck.require(ifMatch, flag.version());
+        if (!flags.updateDetails(flag.id(), expected, changes.name(), changes.description())) {
+            throw lostChange(projectId, flagKey, "An archived flag cannot be changed.");
         }
         return flags.find(projectId, flagKey).orElseThrow();
     }
 
-    /** Archives the flag. Its variations and configs stay; the flag just stops being active. */
+    /** Archives the flag the caller read. Its variations and configs stay; the flag just stops being active. */
     @Transactional
-    public FlagView archive(UUID callerId, String orgSlug, String projectKey, String flagKey) {
+    public FlagView archive(UUID callerId, String orgSlug, String projectKey, String flagKey, String ifMatch) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         UUID projectId = access.project().id();
         FlagView flag = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
-        if (!flags.archive(flag.id())) {
-            throw new ConflictException("FLAG_ARCHIVED", "The flag is already archived.");
+        long expected = VersionCheck.require(ifMatch, flag.version());
+        if (!flags.archive(flag.id(), expected)) {
+            throw lostChange(projectId, flagKey, "The flag is already archived.");
         }
         return flags.find(projectId, flagKey).orElseThrow();
+    }
+
+    /**
+     * The write changed nothing although the version matched a moment ago, so the flag was archived or
+     * changed by someone else in between. The database decided, so this is the answer to a real race.
+     */
+    private ConflictException lostChange(UUID projectId, String flagKey, String archivedMessage) {
+        FlagView now = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
+        if (now.archivedAt() != null) {
+            return new ConflictException("FLAG_ARCHIVED", archivedMessage);
+        }
+        return new ConflictException(
+                "CONFLICT", "The flag was changed by someone else at the same moment. Fetch it again and retry.");
     }
 
     static NotFoundException flagNotFound() {

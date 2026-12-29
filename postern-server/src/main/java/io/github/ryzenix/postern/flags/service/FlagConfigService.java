@@ -17,6 +17,7 @@ import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
 import io.github.ryzenix.postern.tenancy.service.ProjectService;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -40,7 +41,7 @@ public class FlagConfigService {
         this.configs = configs;
     }
 
-    private record Target(FlagView flag, EnvironmentView environment) {}
+    private record Target(UUID projectId, FlagView flag, EnvironmentView environment) {}
 
     @Transactional(readOnly = true)
     public ConfigView get(UUID callerId, String orgSlug, String projectKey, String flagKey, String envKey) {
@@ -48,39 +49,70 @@ public class FlagConfigService {
         return configOf(target(access, flagKey, envKey));
     }
 
-    /** Replaces the whole config with the given JSON text, which must pass the parser. */
+    /**
+     * Replaces the whole config with the given JSON text, which must pass the parser, if the caller read the
+     * current version ({@code ifMatch}).
+     */
     @Transactional
     public ConfigView replace(
-            UUID callerId, String orgSlug, String projectKey, String flagKey, String envKey, String json) {
+            UUID callerId,
+            String orgSlug,
+            String projectKey,
+            String flagKey,
+            String envKey,
+            String ifMatch,
+            String json) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         Target target = target(access, flagKey, envKey);
-        configOf(target); // 404 if this flag has no config in the environment
+        ConfigView current = configOf(target);
+        long expected = VersionCheck.require(ifMatch, current.version());
         NewConfig config = parse(target.flag(), json);
-        if (!configs.replace(target.flag().id(), target.environment().id(), config)) {
-            throw flagArchived();
+        if (!configs.replace(target.flag().id(), target.environment().id(), expected, config)) {
+            throw lostChange(target);
         }
         return configOf(target);
     }
 
-    /** Sets the switch. Asking for the state it already has changes nothing, not even the version. */
+    /**
+     * Sets the switch. Asking for the state it already has changes nothing, not even the version. The
+     * If-Match header is optional here: setting a state is safe to repeat, so a quick on/off switch needs no
+     * read first, but if a version is sent it is enforced.
+     */
     @Transactional
     public ConfigView toggle(
-            UUID callerId, String orgSlug, String projectKey, String flagKey, String envKey, boolean enabled) {
+            UUID callerId,
+            String orgSlug,
+            String projectKey,
+            String flagKey,
+            String envKey,
+            String ifMatch,
+            boolean enabled) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         Target target = target(access, flagKey, envKey);
-        configOf(target);
-        boolean changed = configs.setEnabled(target.flag().id(), target.environment().id(), enabled);
-        if (!changed && target.flag().archivedAt() != null) {
-            throw flagArchived();
+        ConfigView current = configOf(target);
+        OptionalLong expected = VersionCheck.optional(ifMatch, current.version());
+        Long guard = expected.isPresent() ? Long.valueOf(expected.getAsLong()) : null;
+        boolean changed = configs.setEnabled(target.flag().id(), target.environment().id(), enabled, guard);
+        if (!changed) {
+            // Either the config already had this state (fine), or the flag was archived or the config was
+            // changed by someone else in between.
+            FlagView now = flags.find(target.projectId(), target.flag().key()).orElseThrow(FlagService::flagNotFound);
+            if (now.archivedAt() != null) {
+                throw flagArchived();
+            }
+            if (expected.isPresent() && configOf(target).version() != expected.getAsLong()) {
+                throw changedMeanwhile();
+            }
         }
         return configOf(target);
     }
 
     private Target target(ProjectAccess access, String flagKey, String envKey) {
-        FlagView flag = flags.find(access.project().id(), flagKey).orElseThrow(FlagService::flagNotFound);
+        UUID projectId = access.project().id();
+        FlagView flag = flags.find(projectId, flagKey).orElseThrow(FlagService::flagNotFound);
         for (EnvironmentView environment : projects.environmentsOf(access)) {
             if (environment.key().equals(envKey)) {
-                return new Target(flag, environment);
+                return new Target(projectId, flag, environment);
             }
         }
         throw new NotFoundException("Environment not found.");
@@ -89,6 +121,11 @@ public class FlagConfigService {
     private ConfigView configOf(Target target) {
         return configs.find(target.flag().id(), target.environment().id())
                 .orElseThrow(() -> new NotFoundException("The flag has no config in this environment."));
+    }
+
+    private ConflictException lostChange(Target target) {
+        FlagView now = flags.find(target.projectId(), target.flag().key()).orElseThrow(FlagService::flagNotFound);
+        return now.archivedAt() != null ? flagArchived() : changedMeanwhile();
     }
 
     private static NewConfig parse(FlagView flag, String json) {
@@ -105,5 +142,10 @@ public class FlagConfigService {
 
     private static ConflictException flagArchived() {
         return new ConflictException("FLAG_ARCHIVED", "An archived flag cannot be changed.");
+    }
+
+    private static ConflictException changedMeanwhile() {
+        return new ConflictException(
+                "CONFLICT", "The config was changed by someone else at the same moment. Fetch it again and retry.");
     }
 }

@@ -104,26 +104,29 @@ public class FlagRepository {
                 .update();
     }
         /**
-     * Changes the name and/or the description (null leaves a field alone) and bumps the version.
-     * Returns false if nothing was changed because the flag is archived.
+     * Changes the name and/or the description (null leaves a field alone) and bumps the version, but only if
+     * the flag is still at {@code expectedVersion}. Returns false if nothing was changed: the version moved on,
+     * or the flag is archived.
      */
-    public boolean updateDetails(UUID flagId, String name, String description) {
+    public boolean updateDetails(UUID flagId, long expectedVersion, String name, String description) {
         return jdbc.sql("UPDATE flags SET name = COALESCE(CAST(:name AS text), name),"
-                        + " description = COALESCE(CAST(:description AS text), description),"
-                        + " version = version + 1, updated_at = now()"
-                        + " WHERE id = :id AND archived_at IS NULL")
+                                + " description = COALESCE(CAST(:description AS text), description),"
+                                + " version = version + 1, updated_at = now()"
+                                + " WHERE id = :id AND version = :version AND archived_at IS NULL")
                         .param("name", name)
                         .param("description", description)
                         .param("id", flagId)
+                        .param("version", expectedVersion)
                         .update()
                 == 1;
     }
 
-    /** Archives an active flag and bumps the version. Returns false if it was already archived. */
-    public boolean archive(UUID flagId) {
+    /** Archives an active flag at {@code expectedVersion} and bumps the version. False if nothing changed. */
+    public boolean archive(UUID flagId, long expectedVersion) {
         return jdbc.sql("UPDATE flags SET archived_at = now(), version = version + 1, updated_at = now()"
-                        + " WHERE id = :id AND archived_at IS NULL")
+                                + " WHERE id = :id AND version = :version AND archived_at IS NULL")
                         .param("id", flagId)
+                        .param("version", expectedVersion)
                         .update()
                 == 1;
     }
