@@ -1,6 +1,7 @@
 package io.github.ryzenix.postern.shared.web;
 
 import io.github.ryzenix.postern.shared.error.DomainException;
+import io.github.ryzenix.postern.shared.error.ValidationFailedException;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
@@ -31,6 +32,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setType(URI.create("urn:postern:problem:" + ex.code().toLowerCase().replace('_', '-')));
         problem.setProperty("code", ex.code());
         problem.setProperty("requestId", MDC.get(RequestIdFilter.MDC_KEY));
+        if (ex instanceof ValidationFailedException failed) {
+            problem.setProperty("errors", failed.errors().stream()
+                    .map(error -> Map.of("field", error.field(), "message", error.message()))
+                    .toList());
+        }
         return problem;
     }
 

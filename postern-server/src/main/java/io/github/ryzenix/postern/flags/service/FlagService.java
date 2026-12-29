@@ -96,7 +96,7 @@ public class FlagService {
         return flags.find(projectId, flagKey).orElseThrow();
     }
 
-    private static NotFoundException flagNotFound() {
+    static NotFoundException flagNotFound() {
         return new NotFoundException("Flag not found.");
     }
 
