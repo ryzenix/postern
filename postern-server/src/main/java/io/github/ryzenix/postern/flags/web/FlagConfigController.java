@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 @RequestMapping("/v1/orgs/{org}/projects/{project}/flags/{flag}/environments/{env}")
@@ -47,8 +48,9 @@ public class FlagConfigController {
             @PathVariable("project") String project,
             @PathVariable("flag") String flag,
             @PathVariable("env") String env,
+            @RequestHeader(name = "If-Match", required = false) String ifMatch,
             @RequestBody String body) {
-        return ok(configs.replace(CurrentUser.id(jwt), org, project, flag, env, body));
+        return ok(configs.replace(CurrentUser.id(jwt), org, project, flag, env, ifMatch, body));
     }
 
     @PostMapping("/toggle")
@@ -58,8 +60,9 @@ public class FlagConfigController {
             @PathVariable("project") String project,
             @PathVariable("flag") String flag,
             @PathVariable("env") String env,
+            @RequestHeader(name = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody ToggleRequest request) {
-        return ok(configs.toggle(CurrentUser.id(jwt), org, project, flag, env, request.enabled()));
+        return ok(configs.toggle(CurrentUser.id(jwt), org, project, flag, env, ifMatch, request.enabled()));
     }
 
     private static ResponseEntity<ConfigResponse> ok(ConfigView view) {

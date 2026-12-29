@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestHeader;
 
 @RestController
 @RequestMapping("/v1/orgs/{org}/projects/{project}/flags")
@@ -68,8 +69,9 @@ public class FlagController {
             @PathVariable("org") String org,
             @PathVariable("project") String project,
             @PathVariable("flag") String flag,
+            @RequestHeader(name = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody UpdateFlagRequest request) {
-        return ok(flags.update(CurrentUser.id(jwt), org, project, flag, request.toChanges()));
+        return ok(flags.update(CurrentUser.id(jwt), org, project, flag, ifMatch, request.toChanges()));
     }
 
     @PostMapping("/{flag}/archive")
@@ -77,8 +79,9 @@ public class FlagController {
             @AuthenticationPrincipal Jwt jwt,
             @PathVariable("org") String org,
             @PathVariable("project") String project,
-            @PathVariable("flag") String flag) {
-        return ok(flags.archive(CurrentUser.id(jwt), org, project, flag));
+            @PathVariable("flag") String flag,
+            @RequestHeader(name = "If-Match", required = false) String ifMatch) {
+        return ok(flags.archive(CurrentUser.id(jwt), org, project, flag, ifMatch));
     }
 
     private static ResponseEntity<FlagResponse> ok(FlagView flag) {
