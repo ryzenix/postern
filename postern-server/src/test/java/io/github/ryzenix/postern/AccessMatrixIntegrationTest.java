@@ -115,7 +115,10 @@ class AccessMatrixIntegrationTest {
             role(Role.VIEWER, "GET", P + "/flags", null),
             role(Role.VIEWER, "GET", P + "/flags/{flag}", null),
             role(Role.EDITOR, "PATCH", P + "/flags/{flag}", "{\"name\": \"Renamed\"}"),
-            role(Role.EDITOR, "POST", P + "/flags/{flag}/archive", null));
+            role(Role.EDITOR, "POST", P + "/flags/{flag}/archive", null),
+            role(Role.VIEWER, "GET", P + "/flags/{flag}/environments/{env}", null),
+            role(Role.EDITOR, "PUT", P + "/flags/{flag}/environments/{env}", "{\"enabled\": true}"),
+            role(Role.EDITOR, "POST", P + "/flags/{flag}/environments/{env}/toggle", "{\"enabled\": true}"));
 
     static Stream<Endpoint> protectedEndpoints() {
         return ENDPOINTS.stream().filter(e -> e.access() != Access.PUBLIC);
