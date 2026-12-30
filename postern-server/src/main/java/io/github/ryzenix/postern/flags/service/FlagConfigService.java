@@ -17,6 +17,7 @@ import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
 import io.github.ryzenix.postern.tenancy.service.ProjectService;
+import io.github.ryzenix.postern.tenancy.service.EnvironmentVersionService;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -34,11 +35,17 @@ public class FlagConfigService {
     private final ProjectService projects;
     private final FlagRepository flags;
     private final FlagConfigRepository configs;
+    private final EnvironmentVersionService environmentVersions;
 
-    public FlagConfigService(ProjectService projects, FlagRepository flags, FlagConfigRepository configs) {
+    public FlagConfigService(
+            ProjectService projects,
+            FlagRepository flags,
+            FlagConfigRepository configs,
+            EnvironmentVersionService environmentVersions) {
         this.projects = projects;
         this.flags = flags;
         this.configs = configs;
+        this.environmentVersions = environmentVersions;
     }
 
     private record Target(UUID projectId, FlagView flag, EnvironmentView environment) {}
@@ -70,6 +77,7 @@ public class FlagConfigService {
         if (!configs.replace(target.flag().id(), target.environment().id(), expected, config)) {
             throw lostChange(target);
         }
+        environmentVersions.bump(target.environment().id());
         return configOf(target);
     }
 
@@ -93,9 +101,11 @@ public class FlagConfigService {
         OptionalLong expected = VersionCheck.optional(ifMatch, current.version());
         Long guard = expected.isPresent() ? Long.valueOf(expected.getAsLong()) : null;
         boolean changed = configs.setEnabled(target.flag().id(), target.environment().id(), enabled, guard);
-        if (!changed) {
-            // Either the config already had this state (fine), or the flag was archived or the config was
-            // changed by someone else in between.
+        if (changed) {
+            environmentVersions.bump(target.environment().id());
+        } else {
+            // Either the config already had this state (fine, and nothing to bump), or the flag was
+            // archived or the config was changed by someone else in between.
             FlagView now = flags.find(target.projectId(), target.flag().key()).orElseThrow(FlagService::flagNotFound);
             if (now.archivedAt() != null) {
                 throw flagArchived();
