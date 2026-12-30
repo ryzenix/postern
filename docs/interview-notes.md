@@ -292,3 +292,30 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 - **What was the most surprising thing a test showed you?** When I deliberately broke the toggle so it forgot the environment, I expected one test to fail. Two failed. The second was a test about "no change", and it failed because the broken toggle had also switched prod on. It reminded me that a good test guards more than its name says, and that my prediction of which tests fail is a claim to check, not a fact.
 - **How do you make sure a new endpoint cannot ship without an access check?** There is one table that lists every endpoint with its minimum role, and a test that compares the table with all handler methods Spring knows about. When I added the three config endpoints the build failed and named them. I added the rows and 15 new cases ran: anonymous, outsider, and every role above and below the minimum.
 - **A subtle charset detail?** A JSON body with no charset is read as UTF-8 by Spring, and a test with an accented description proves that the text is stored and returned unchanged. Without that, text read as Latin-1 would come back garbled.
+
+
+### T3.4 Optimistic locking with ETag and If-Match
+
+**What is a lost update, and how do you prevent it?** Two users read the same record, both edit, and the second save overwrites the first without knowing. I prevent it with optimistic locking: each record has a version, the client sends the version it read, and the write only succeeds if the version is still the same.
+
+**Optimistic vs pessimistic locking?** Pessimistic locks the row while someone works, which is safe but blocks others and cannot work across separate stateless HTTP requests. Optimistic lets everyone work, and detects the rare clash at save time. It is the right choice when clashes are rare and users think for a long time.
+
+**Why ETag and If-Match instead of a version field in the JSON?** They are the standard HTTP way, so every client and tool understands them. They also work for requests without a body, such as archive. The ETag comes back on every read and write, so the client always has the current version.
+
+**What is the difference between 428, 400, 412 and 409?** 428: you must send a version and did not. 400: the header is malformed. 412: the version you sent is no longer the current one (a precondition failed). 409: the check passed but the write still lost a race, or the flag is archived. Four causes, four clear client reactions.
+
+**Why check the version in the service and also in the SQL?** The service check gives a clear 412 in the normal case. Between that check and the UPDATE another request can slip in, so the SQL `WHERE version = ?` is the guard that really decides. Zero rows updated means someone else won.
+
+**Why is If-Match optional on toggle?** A toggle sets an explicit state ("on"), so doing it twice gives the same result. A quick on/off switch should not need a read first. If a version is sent, it is still enforced.
+
+**Why is the header checked after permissions?** Otherwise a caller without access could learn that a resource exists or what its version is from the error. Role first, then lookups, then the header, then the body.
+
+**What is `config_version` on the environment for?** One number that moves whenever something an SDK can see changes. An SDK or cache compares one number instead of every flag. It moves in the same transaction as the change, so it can never be ahead of or behind the data.
+
+**Why `Propagation.MANDATORY` for the bump?** It makes a missing transaction an error. A bump outside the transaction could survive a rollback and tell caches about a change that never happened.
+
+**Why `config_version + 1` in SQL instead of read, add, save?** With read-modify-write two requests can both read 4 and both write 5. The database increment is atomic.
+
+**What is the cost of this design?** The client needs an extra read before every save. Writers to the same environment queue briefly on the environment row until commit, which is fine at this scale. I would revisit it for a very write-heavy environment.
+
+**How do you know the tests would catch a missing guard?** I broke each guard on purpose (stale check, each SQL version clause, each bump, the transaction rule, the project filter) and confirmed that exactly the tests I predicted failed, then restored the code.
