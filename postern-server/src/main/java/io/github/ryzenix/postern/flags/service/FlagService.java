@@ -10,6 +10,7 @@ import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
 import io.github.ryzenix.postern.tenancy.service.ProjectService;
+import io.github.ryzenix.postern.tenancy.service.EnvironmentVersionService;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -26,10 +27,12 @@ public class FlagService {
 
     private final ProjectService projects;
     private final FlagRepository flags;
+    private final EnvironmentVersionService environmentVersions;
 
-    public FlagService(ProjectService projects, FlagRepository flags) {
+    public FlagService(ProjectService projects, FlagRepository flags, EnvironmentVersionService environmentVersions) {
         this.projects = projects;
         this.flags = flags;
+        this.environmentVersions = environmentVersions;
     }
 
     /**
@@ -56,6 +59,7 @@ public class FlagService {
         for (EnvironmentView environment : projects.environmentsOf(access)) {
             flags.insertConfig(UUID.randomUUID(), flagId, environment.id(), offVariationId, fallthrough);
         }
+        environmentVersions.bumpAll(projectId);
         return flags.find(projectId, flag.key()).orElseThrow();
     }
 
@@ -104,6 +108,7 @@ public class FlagService {
         if (!flags.archive(flag.id(), expected)) {
             throw lostChange(projectId, flagKey, "The flag is already archived.");
         }
+        environmentVersions.bumpAll(projectId);
         return flags.find(projectId, flagKey).orElseThrow();
     }
 
