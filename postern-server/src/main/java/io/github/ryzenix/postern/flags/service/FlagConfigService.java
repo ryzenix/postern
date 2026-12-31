@@ -1,5 +1,9 @@
 package io.github.ryzenix.postern.flags.service;
 
+import io.github.ryzenix.postern.audit.domain.AuditAction;
+import io.github.ryzenix.postern.audit.domain.AuditEntityType;
+import io.github.ryzenix.postern.audit.domain.AuditEvent;
+import io.github.ryzenix.postern.audit.service.AuditService;
 import io.github.ryzenix.postern.evaluation.config.InvalidConfigException;
 import io.github.ryzenix.postern.evaluation.config.RuleParser;
 import io.github.ryzenix.postern.evaluation.operator.OperatorRegistry;
@@ -16,9 +20,8 @@ import io.github.ryzenix.postern.shared.error.ValidationFailedException;
 import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
-import io.github.ryzenix.postern.tenancy.service.ProjectService;
 import io.github.ryzenix.postern.tenancy.service.EnvironmentVersionService;
-import java.util.OptionalLong;
+import io.github.ryzenix.postern.tenancy.service.ProjectService;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -36,16 +39,19 @@ public class FlagConfigService {
     private final FlagRepository flags;
     private final FlagConfigRepository configs;
     private final EnvironmentVersionService environmentVersions;
+    private final AuditService audit;
 
     public FlagConfigService(
             ProjectService projects,
             FlagRepository flags,
             FlagConfigRepository configs,
-            EnvironmentVersionService environmentVersions) {
+            EnvironmentVersionService environmentVersions,
+            AuditService audit) {
         this.projects = projects;
         this.flags = flags;
         this.configs = configs;
         this.environmentVersions = environmentVersions;
+        this.audit = audit;
     }
 
     private record Target(UUID projectId, FlagView flag, EnvironmentView environment) {}
@@ -77,14 +83,17 @@ public class FlagConfigService {
         if (!configs.replace(target.flag().id(), target.environment().id(), expected, config)) {
             throw lostChange(target);
         }
+        ConfigView updated = configOf(target);
+        recordConfig(callerId, access, target, AuditAction.UPDATED, current, updated);
         environmentVersions.bump(target.environment().id());
-        return configOf(target);
+        return updated;
     }
 
     /**
-     * Sets the switch. Asking for the state it already has changes nothing, not even the version. The
-     * If-Match header is optional here: setting a state is safe to repeat, so a quick on/off switch needs no
-     * read first, but if a version is sent it is enforced.
+     * Sets the switch. Asking for the state it already has changes nothing: no new version, no audit row.
+     * The If-Match header is optional, so a quick on/off switch needs no read first, but if a version is sent
+     * it is enforced. The write itself is always guarded by the version this request read, so the "before"
+     * state in the audit row is exactly the state that was changed.
      */
     @Transactional
     public ConfigView toggle(
@@ -98,23 +107,26 @@ public class FlagConfigService {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         Target target = target(access, flagKey, envKey);
         ConfigView current = configOf(target);
-        OptionalLong expected = VersionCheck.optional(ifMatch, current.version());
-        Long guard = expected.isPresent() ? Long.valueOf(expected.getAsLong()) : null;
-        boolean changed = configs.setEnabled(target.flag().id(), target.environment().id(), enabled, guard);
+        VersionCheck.optional(ifMatch, current.version()); // a stale If-Match is refused here
+        boolean changed =
+                configs.setEnabled(target.flag().id(), target.environment().id(), enabled, current.version());
         if (changed) {
+            ConfigView after = configOf(target);
+            recordConfig(callerId, access, target, AuditAction.TOGGLED, current, after);
             environmentVersions.bump(target.environment().id());
-        } else {
-            // Either the config already had this state (fine, and nothing to bump), or the flag was
-            // archived or the config was changed by someone else in between.
-            FlagView now = flags.find(target.projectId(), target.flag().key()).orElseThrow(FlagService::flagNotFound);
-            if (now.archivedAt() != null) {
-                throw flagArchived();
-            }
-            if (expected.isPresent() && configOf(target).version() != expected.getAsLong()) {
-                throw changedMeanwhile();
-            }
+            return after;
         }
-        return configOf(target);
+        // Nothing changed: the flag was archived, the config already has this state (fine), or someone
+        // changed it between my read and my write.
+        FlagView now = flags.find(target.projectId(), target.flag().key()).orElseThrow(FlagService::flagNotFound);
+        if (now.archivedAt() != null) {
+            throw flagArchived();
+        }
+        ConfigView latest = configOf(target);
+        if (latest.enabled() != enabled) {
+            throw changedMeanwhile();
+        }
+        return latest;
     }
 
     private Target target(ProjectAccess access, String flagKey, String envKey) {
@@ -131,6 +143,27 @@ public class FlagConfigService {
     private ConfigView configOf(Target target) {
         return configs.find(target.flag().id(), target.environment().id())
                 .orElseThrow(() -> new NotFoundException("The flag has no config in this environment."));
+    }
+
+    /** One audit row, in the caller's transaction. */
+    private void recordConfig(
+            UUID callerId,
+            ProjectAccess access,
+            Target target,
+            AuditAction action,
+            ConfigView before,
+            ConfigView after) {
+        audit.record(new AuditEvent(
+                access.organization().organizationId(),
+                callerId,
+                action,
+                AuditEntityType.FLAG_CONFIG,
+                after.id(),
+                access.project().key(),
+                target.flag().key(),
+                target.environment().key(),
+                AuditSnapshots.config(before),
+                AuditSnapshots.config(after)));
     }
 
     private ConflictException lostChange(Target target) {
