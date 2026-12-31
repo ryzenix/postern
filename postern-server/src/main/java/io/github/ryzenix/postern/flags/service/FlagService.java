@@ -1,5 +1,9 @@
 package io.github.ryzenix.postern.flags.service;
 
+import io.github.ryzenix.postern.audit.domain.AuditAction;
+import io.github.ryzenix.postern.audit.domain.AuditEntityType;
+import io.github.ryzenix.postern.audit.domain.AuditEvent;
+import io.github.ryzenix.postern.audit.service.AuditService;
 import io.github.ryzenix.postern.flags.domain.FlagChanges;
 import io.github.ryzenix.postern.flags.domain.FlagRepository;
 import io.github.ryzenix.postern.flags.domain.FlagView;
@@ -9,8 +13,8 @@ import io.github.ryzenix.postern.shared.error.NotFoundException;
 import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
-import io.github.ryzenix.postern.tenancy.service.ProjectService;
 import io.github.ryzenix.postern.tenancy.service.EnvironmentVersionService;
+import io.github.ryzenix.postern.tenancy.service.ProjectService;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.dao.DuplicateKeyException;
@@ -28,16 +32,22 @@ public class FlagService {
     private final ProjectService projects;
     private final FlagRepository flags;
     private final EnvironmentVersionService environmentVersions;
+    private final AuditService audit;
 
-    public FlagService(ProjectService projects, FlagRepository flags, EnvironmentVersionService environmentVersions) {
+    public FlagService(
+            ProjectService projects,
+            FlagRepository flags,
+            EnvironmentVersionService environmentVersions,
+            AuditService audit) {
         this.projects = projects;
         this.flags = flags;
         this.environmentVersions = environmentVersions;
+        this.audit = audit;
     }
 
     /**
      * Creates the flag, its variations and one disabled config for every environment of the project, all in
-     * one transaction: either the flag exists completely or not at all.
+     * one transaction: either the flag exists completely or not at all. The audit row is part of it.
      */
     @Transactional
     public FlagView create(UUID callerId, String orgSlug, String projectKey, NewFlag flag) {
@@ -59,8 +69,10 @@ public class FlagService {
         for (EnvironmentView environment : projects.environmentsOf(access)) {
             flags.insertConfig(UUID.randomUUID(), flagId, environment.id(), offVariationId, fallthrough);
         }
+        FlagView created = flags.find(projectId, flag.key()).orElseThrow();
+        recordFlag(callerId, access, AuditAction.CREATED, null, created);
         environmentVersions.bumpAll(projectId);
-        return flags.find(projectId, flag.key()).orElseThrow();
+        return created;
     }
 
     @Transactional(readOnly = true)
@@ -95,7 +107,9 @@ public class FlagService {
         if (!flags.updateDetails(flag.id(), expected, changes.name(), changes.description())) {
             throw lostChange(projectId, flagKey, "An archived flag cannot be changed.");
         }
-        return flags.find(projectId, flagKey).orElseThrow();
+        FlagView updated = flags.find(projectId, flagKey).orElseThrow();
+        recordFlag(callerId, access, AuditAction.UPDATED, flag, updated);
+        return updated;
     }
 
     /** Archives the flag the caller read. Its variations and configs stay; the flag just stops being active. */
@@ -108,8 +122,25 @@ public class FlagService {
         if (!flags.archive(flag.id(), expected)) {
             throw lostChange(projectId, flagKey, "The flag is already archived.");
         }
+        FlagView archived = flags.find(projectId, flagKey).orElseThrow();
+        recordFlag(callerId, access, AuditAction.ARCHIVED, flag, archived);
         environmentVersions.bumpAll(projectId);
-        return flags.find(projectId, flagKey).orElseThrow();
+        return archived;
+    }
+
+    /** One audit row, in the caller's transaction. {@code before} is null for a creation. */
+    private void recordFlag(UUID callerId, ProjectAccess access, AuditAction action, FlagView before, FlagView after) {
+        audit.record(new AuditEvent(
+                access.organization().organizationId(),
+                callerId,
+                action,
+                AuditEntityType.FLAG,
+                after.id(),
+                access.project().key(),
+                after.key(),
+                null,
+                before == null ? null : AuditSnapshots.flag(before),
+                AuditSnapshots.flag(after)));
     }
 
     /**

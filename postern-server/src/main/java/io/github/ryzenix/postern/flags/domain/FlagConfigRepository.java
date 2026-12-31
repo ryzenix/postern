@@ -62,13 +62,13 @@ public class FlagConfigRepository {
     }
 
     /**
-     * Sets the switch and bumps the version. The version is checked only if {@code expectedVersion} is not null.
+     * Sets the switch and bumps the version, but only if the config is still at {@code expectedVersion}.
      * False if nothing changed: the config already had this state, the version moved on, or the flag is archived.
      */
-    public boolean setEnabled(UUID flagId, UUID environmentId, boolean enabled, Long expectedVersion) {
+    public boolean setEnabled(UUID flagId, UUID environmentId, boolean enabled, long expectedVersion) {
         return jdbc.sql("UPDATE flag_configs SET enabled = :enabled, version = version + 1, updated_at = now()"
                                 + " WHERE flag_id = :flag AND environment_id = :environment AND enabled <> :enabled"
-                                + " AND version = COALESCE(CAST(:version AS bigint), version)"
+                                + " AND version = :version"
                                 + FLAG_IS_ACTIVE)
                         .param("enabled", enabled)
                         .param("flag", flagId)

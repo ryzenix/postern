@@ -349,11 +349,11 @@ class FlagLockingIntegrationTest {
     }
 
     @Test
-    void theToggleChecksTheVersionOnlyWhenItIsGiven() {
+    void theToggleOnlyAppliesToTheVersionItIsGiven() {
         assertThat(configs.setEnabled(flagId(), devId(), true, 9L)).isFalse();
         assertThat(configEnabled()).isFalse();
 
-        assertThat(configs.setEnabled(flagId(), devId(), true, null)).isTrue();
+        assertThat(configs.setEnabled(flagId(), devId(), true, 1L)).isTrue();
         assertThat(configEnabled()).isTrue();
 
         assertThat(configs.setEnabled(flagId(), devId(), false, 2L)).isTrue();
