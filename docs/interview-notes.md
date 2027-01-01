@@ -319,3 +319,34 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 **What is the cost of this design?** The client needs an extra read before every save. Writers to the same environment queue briefly on the environment row until commit, which is fine at this scale. I would revisit it for a very write-heavy environment.
 
 **How do you know the tests would catch a missing guard?** I broke each guard on purpose (stale check, each SQL version clause, each bump, the transaction rule, the project filter) and confirmed that exactly the tests I predicted failed, then restored the code.
+
+
+### T3.5 Audit rows, flag history, organization audit log
+
+**Why write the audit row in the same transaction as the change?** So they succeed or fail together. If the audit were written afterwards, a crash in between would lose a committed change from the log. If it were written before and then rolled back, the log would describe something that never happened.
+
+**How do you make sure nobody writes an audit row outside the transaction?** The writer is `Propagation.MANDATORY`, so it throws if there is no transaction. I tested that, and I proved the test can fail by switching it to REQUIRES_NEW: the rollback tests then failed because the audit row survived.
+
+**Why only one class may write audit rows?** A log is only trustworthy if nothing else can add to it or skip it. An ArchUnit test fails the build if any class outside the audit module touches the repository. The database also refuses updates with a trigger.
+
+**Why store before and after snapshots instead of differences?** Two full snapshots are easy to read and to query, and they do not need the reader to replay earlier changes. The cost is size, so pages are capped.
+
+**Why does the audit module not know about flags?** The module that owns the entity builds the JSON and hands over text. That keeps the dependency one way (flags depends on audit, not the reverse), which the architecture test checks for cycles.
+
+**Why keyset pagination instead of offset?** With `OFFSET n` the database walks past n rows on every request, so deep pages are slow, and a row added between two requests shifts every page so you see a row twice or miss one. Keyset says "give me rows older than this id", which uses the index and stays correct while rows arrive.
+
+**What does keyset pagination cost you?** No page numbers and no total count; you can only go forward from where you are. For an audit log ("newest first, older on demand") that is fine.
+
+**How do you know whether there is a next page?** Ask for limit + 1 rows. If the extra row comes back, there is more, and the next cursor is the id of the last row I actually return. A last page that is exactly full then correctly has no next page.
+
+**Why is the cursor opaque, and why only one spelling?** So the format (today it is just the id in base64url) can change without breaking clients. Accepting only the canonical spelling means there is exactly one valid cursor per position.
+
+**Is the identity id a safe cursor?** It increases with every insert and the index serves it, so yes for walking backwards. One caveat: ids are assigned at insert, not at commit, so a transaction that commits late can have a smaller id than rows already shown. Older pages still find it. A feed of "newer than X" would need more care.
+
+**Why does a toggle with no If-Match still guard by version?** The write must be against the state that is recorded as "before". If another change slips in between, the version guard makes the write fail and the answer is 409, instead of an audit row that claims a wrong before state.
+
+**Who may read the audit log, and why?** Anyone who can read a flag (VIEWER and above) may read that flag's history. The log of the whole organization spans every project and every person, so it is OWNER only. A non-member gets the same 404 as for an unknown organization.
+
+**What happens to audit rows when a user is deleted?** The actor column is cleared by the database (the only update the append-only trigger allows) and the reader sees no name. The rows themselves stay.
+
+**How do you test that an audit row is rolled back with the change?** I replace the environment version service with a mock that throws (it is the last step of each change). The request fails with 500, and the test checks that the flag, its configs and its audit row are all gone, or that the config and the audit log are unchanged.
