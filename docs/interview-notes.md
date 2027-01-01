@@ -350,3 +350,24 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 **What happens to audit rows when a user is deleted?** The actor column is cleared by the database (the only update the append-only trigger allows) and the reader sees no name. The rows themselves stay.
 
 **How do you test that an audit row is rolled back with the change?** I replace the environment version service with a mock that throws (it is the last step of each change). The request fails with 500, and the test checks that the flag, its configs and its audit row are all gone, or that the config and the audit log are unchanged.
+
+
+### T3.6 Concurrency tests
+
+**How do you test a race condition reliably?** You do not rely on luck. You make both requests pass the check and then meet at the write. I lock the row in the test, start two requests, wait until the database shows both `UPDATE`s blocked, and release the lock. The race then happens every time, in the same order of events, so the test can assert exact results.
+
+**Why not just start ten threads and see what happens?** I do that too, but it proves less. Whether the threads actually overlap depends on timing and on how warm the JVM is. It can miss a bug, but it cannot fail on correct code because it only asserts things that are true under every interleaving. So it is a smoke test, and the deterministic test is the proof.
+
+**How do you know your tests can fail?** I break the code on purpose. When I removed the version guard from the replace SQL, the ten-thread test passed once in a wide run but failed three times out of three when run alone. The deterministic race test and the repository test caught it every time. That told me which test to trust.
+
+**What does the database do when two UPDATEs hit the same row?** The second one waits for the first to commit. Under READ COMMITTED it then re-evaluates its `WHERE` clause against the new version of the row. Because the clause contains `version = ?`, it no longer matches, 0 rows change, and the application turns that into a 409.
+
+**Why do the losers in the ten-thread test get 409 or 412?** A request that read the flag before the winner committed and failed at the SQL guard gets 409. A request that read it after the winner committed fails the friendly version check and gets 412. Both mean "your copy is stale", and which one you see is timing.
+
+**Why does a second toggle to the same state get 200, not 409?** The client asked for "enabled" and the config is enabled. Nothing is lost and nothing needs retrying, so the answer is success. I record one audit row and bump the environment once.
+
+**Why does a second archive get `FLAG_ARCHIVED` and not a generic conflict?** The flag is now archived, which is a more useful thing to tell the client than "someone changed it". The client can stop retrying.
+
+**Why lock a row in the test instead of using a mock with a barrier?** A mock would replace the part I want to test. The row lock keeps the real SQL, the real transaction and the real re-check, and it needs no bean-override tricks. It does need care: each blocked request holds a connection, so the pool size limits how many you can hold.
+
+**Why not make the ten-thread test deterministic too?** With the default pool of 10 connections, ten blocked requests plus the lock connection would exhaust it and the test would hang. Two tests that each do one job are also easier to reason about than one that does both.
