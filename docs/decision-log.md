@@ -249,3 +249,20 @@ Small decisions that do not need a full ADR. Big ones live in `docs/adr/`.
 - **Test helpers re-read first.** `patchAs`/`putAs`/`archiveAs` attach the current ETag, like a real client. Explicit overloads send a chosen header or none.
 - **Proofs.** Break 1 (stale check off) failed exactly 5 tests as predicted; 409 appeared instead of 412 and the data stayed safe because the SQL guard held. Removing the version from each SQL statement failed exactly the matching repository test. Bump proofs: create/archive/replace/toggle/PATCH/transaction/project filter each failed their one named test (create failed two, as predicted).
 - **Known gaps.** The 409 `CONFLICT` branch for a true race is tested only at SQL level until T3.6. `ETag`/`If-Match` are not yet exposed or allowed in CORS (M5).
+
+
+### T3.5 Audit rows, flag history, organization audit log
+
+- **Audit module with one writer.** `AuditService.record` is the only writer, and an ArchUnit rule keeps `AuditRepository` private to the module. Why: an audit log is only believable if nothing else can write to it. See ADR 0010.
+- **`Propagation.MANDATORY`.** The audit row must live and die with the change. A row that commits by itself could describe a change that was rolled back. Proof: making it `REQUIRES_NEW` failed both rollback tests.
+- **Order in the transaction: change, audit row, environment bump.** The bump is last, so the busiest row is locked for the shortest time.
+- **The owner of the entity builds the snapshots.** `flags` creates the before and after JSON (`AuditSnapshots`) and `audit` only stores text, so `audit` depends on nothing in `flags`.
+- **`AuditEvent` refuses incomplete events.** The database would accept far less. Asking for more (project and flag keys, an environment for configs, a before state unless it is a creation) keeps every row findable and every change explainable.
+- **No row for refused requests or no-op toggles.** The log says what changed, not what was attempted.
+- **A toggle is guarded by the version it read.** Without it, an unguarded toggle could race another change and the row would claim a before state that was no longer true. The price: a rare race that leaves the config in the wrong state gets 409. The SQL version guard is now mandatory for toggles.
+- **Keys as text in audit rows, not foreign keys.** History stays readable whatever happens to the entities.
+- **Flag history is VIEWER+, the organization log is OWNER only.** The organization log spans every project and person. An unknown `projectKey` filter matches nothing (no 404), because the log is a record and filters only narrow it.
+- **Keyset cursor for audit lists.** The cursor is the last id seen, in opaque base64url with one canonical spelling. The query fetches limit + 1 rows to know whether a next page exists. Default 50, maximum 100. Existing lists stay on offset paging. See ADR 0011.
+- **Parameter errors are reported before access checks** on the two audit endpoints. That reveals nothing about the organization: a well-formed request from someone without access still gets 404 or 403.
+- **Proofs.** Every break failed exactly the tests I predicted, except one. For the history role break (`Role.VIEWER` to `Role.OWNER`) I predicted only `aViewerMayReadTheHistory`, but `anUnknownFlagHasNoHistory` failed too: it uses the viewer and got 403 before the flag lookup. The code was right and my prediction was incomplete.
+- **Known gaps.** Only flags and configs are audited (members, projects, SDK keys and sign-ins are not). No retention or archiving. Filtering by flag scans the organization's rows through the organization index (add an index on organization_id, project_key, flag_key, id DESC if it gets slow). Pages can be large because each row holds two JSON states. The cursor is not signed.
