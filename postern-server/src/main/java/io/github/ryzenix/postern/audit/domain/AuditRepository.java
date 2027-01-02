@@ -27,7 +27,7 @@ public class AuditRepository {
         return jdbc.sql("INSERT INTO audit_logs (organization_id, actor_id, action, entity_type, entity_id,"
                                 + " project_key, flag_key, environment_key, before_state, after_state)"
                                 + " VALUES (:organization, :actor, :action, :entityType, :entity,"
-                                + " :project, :flag, CAST(:environment AS text),"
+                                + " :project, CAST(:flag AS text), CAST(:environment AS text),"
                                 + " CAST(:before AS jsonb), CAST(:after AS jsonb)) RETURNING id")
                 .param("organization", event.organizationId())
                 .param("actor", event.actorId())

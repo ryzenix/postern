@@ -26,12 +26,12 @@ public class EnvironmentConfigService {
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onCreated(EnvironmentCreated event) {
-        configs.copyAll(event.templateEnvironmentId(), event.environmentId());
+        configs.copyAll(event.templateEnvironmentId(), event.environment().id());
     }
 
     @EventListener
     @Transactional(propagation = Propagation.MANDATORY)
     public void onRemoving(EnvironmentRemoving event) {
-        configs.deleteAll(event.environmentId());
+        configs.deleteAll(event.environment().id());
     }
 }

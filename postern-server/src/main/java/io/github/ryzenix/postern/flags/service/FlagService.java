@@ -58,7 +58,9 @@ public class FlagService {
     public FlagView create(UUID callerId, String orgSlug, String projectKey, NewFlag flag) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         UUID projectId = access.project().id();
-
+        
+        // Explicit on purpose. Today the foreign key on flags.project_id gives the same protection, but only
+        // because the environments are read after the insert. This lock does not depend on statement order.
         projectLocks.lockForFlagCreation(projectId);
 
         if (flags.existsByKey(projectId, flag.key())) {

@@ -50,7 +50,8 @@ public class AuditLogController {
         try {
             return AuditEntityType.valueOf(raw);
         } catch (IllegalArgumentException e) {
-            throw new BadRequestException("INVALID_ENTITY_TYPE", "entityType must be FLAG or FLAG_CONFIG.");
+            throw new BadRequestException(
+                    "INVALID_ENTITY_TYPE", "entityType must be FLAG, FLAG_CONFIG or ENVIRONMENT.");
         }
     }
 }
