@@ -77,6 +77,26 @@ public class FlagConfigRepository {
                         .update()
                 > 0;
     }
+    /**
+     * Gives the target environment a config for every flag that has one in the source environment. The new
+     * configs are disabled, have no rules and version 1 (the column defaults), and keep the off variation and
+     * fallthrough of the source. Returns how many were created.
+     */
+    public int copyAll(UUID sourceEnvironmentId, UUID targetEnvironmentId) {
+        return jdbc.sql("INSERT INTO flag_configs (id, flag_id, environment_id, off_variation_id, fallthrough)"
+                        + " SELECT gen_random_uuid(), c.flag_id, CAST(:target AS uuid), c.off_variation_id, c.fallthrough"
+                        + " FROM flag_configs c WHERE c.environment_id = :source")
+                .param("source", sourceEnvironmentId)
+                .param("target", targetEnvironmentId)
+                .update();
+    }
+
+    /** Deletes every config of an environment. */
+    public int deleteAll(UUID environmentId) {
+        return jdbc.sql("DELETE FROM flag_configs WHERE environment_id = :environment")
+                .param("environment", environmentId)
+                .update();
+    }
 
     private static ConfigView row(ResultSet rs, int rowNumber) throws SQLException {
         return new ConfigView(
