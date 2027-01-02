@@ -69,10 +69,16 @@ public class EnvironmentService {
             throw keyTaken();
         }
 
+        EnvironmentView createdView = view(created);
         // The oldest environment is the template for the defaults of the new configs.
-        events.publishEvent(new EnvironmentCreated(projectId, created.getId(), existing.get(0).getId()));
-
-        return view(created);
+        events.publishEvent(new EnvironmentCreated(
+                access.organization().organizationId(),
+                callerId,
+                projectId,
+                access.project().key(),
+                createdView,
+                existing.get(0).getId()));
+        return createdView;
     }
 
     @Transactional
@@ -95,7 +101,8 @@ public class EnvironmentService {
         }
 
         // The listeners delete the configs first; the SDK keys of the environment go with its row.
-        events.publishEvent(new EnvironmentRemoving(projectId, target.getId()));
+        events.publishEvent(new EnvironmentRemoving(
+            access.organization().organizationId(), callerId, projectId, access.project().key(), view(target)));
         environments.delete(target);
         environments.flush();
     }

@@ -1,3 +1,4 @@
+
 package io.github.ryzenix.postern;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,6 +37,7 @@ class MigrationV3Test {
         jdbc.sql("INSERT INTO organizations (id, slug, name) VALUES (:id, 'acme', 'Acme')")
                 .param("id", organization)
                 .update();
+
         user = UUID.randomUUID();
         jdbc.sql("INSERT INTO users (id, email, password_hash, display_name) VALUES (:id, 'ada@example.com', 'hash', 'Ada')")
                 .param("id", user)
@@ -70,13 +72,14 @@ class MigrationV3Test {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"DELETED", "created", ""})
+    @ValueSource(strings = {"PURGED", "created", ""})
     void auditActionMustBeKnown(String badAction) {
-        assertThatThrownBy(() -> audit(badAction, "FLAG")).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> audit(badAction, "FLAG"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"CREATED", "UPDATED", "TOGGLED", "ARCHIVED"})
+    @ValueSource(strings = {"CREATED", "UPDATED", "TOGGLED", "ARCHIVED", "DELETED"})
     void auditAcceptsTheKnownActions(String action) {
         audit(action, "FLAG");
         assertThat(count()).isEqualTo(1L);
@@ -84,11 +87,12 @@ class MigrationV3Test {
 
     @Test
     void auditEntityTypeMustBeKnown() {
-        assertThatThrownBy(() -> audit("CREATED", "USER")).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> audit("CREATED", "USER"))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"FLAG", "FLAG_CONFIG"})
+    @ValueSource(strings = {"FLAG", "FLAG_CONFIG", "ENVIRONMENT"})
     void auditAcceptsTheKnownEntityTypes(String entityType) {
         audit("CREATED", entityType);
         assertThat(count()).isEqualTo(1L);
@@ -103,6 +107,7 @@ class MigrationV3Test {
                 .param("before", "{\"enabled\": false}")
                 .param("after", "{\"enabled\": true}")
                 .update();
+
         audit("CREATED", "FLAG");
 
         assertThat(count()).isEqualTo(2L);
@@ -128,6 +133,7 @@ class MigrationV3Test {
         List<Object> actors = jdbc.sql("SELECT actor_id FROM audit_logs")
                 .query((rs, n) -> rs.getObject("actor_id"))
                 .list();
+
         assertThat(actors).hasSize(1).containsOnlyNulls();
     }
 
@@ -147,6 +153,7 @@ class MigrationV3Test {
                 .param("name", indexName)
                 .query(Long.class)
                 .single();
+
         assertThat(found).isEqualTo(1L);
     }
 

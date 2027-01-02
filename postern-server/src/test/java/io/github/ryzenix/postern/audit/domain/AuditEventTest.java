@@ -33,6 +33,21 @@ class AuditEventTest {
                 "{}");
     }
 
+    private static AuditEvent environmentEvent(
+            AuditAction action, String flagKey, String environment, String before, String after) {
+        return new AuditEvent(
+                ORG,
+                ACTOR,
+                action,
+                AuditEntityType.ENVIRONMENT,
+                ENTITY,
+                "web-store",
+                flagKey,
+                environment,
+                before,
+                after);
+    }
+
     @Test
     void aCompleteFlagEventIsAccepted() {
         AuditEvent created = flagEvent(AuditAction.CREATED, null, "{}");
@@ -104,5 +119,38 @@ class AuditEventTest {
                 .hasMessage("a change needs both a before and an after state");
         assertThatThrownBy(() -> flagEvent(action, "{}", null))
                 .hasMessage("a change needs both a before and an after state");
+    }
+
+    @Test
+    void aCompleteEnvironmentEventIsAccepted() {
+        AuditEvent created = environmentEvent(AuditAction.CREATED, null, "qa", null, "{}");
+        AuditEvent deleted = environmentEvent(AuditAction.DELETED, null, "qa", "{}", null);
+
+        assertThat(created.environmentKey()).isEqualTo("qa");
+        assertThat(deleted.afterJson()).isNull();
+    }
+
+    @Test
+    void anEnvironmentEventHasNoFlagKey() {
+        assertThatThrownBy(() -> environmentEvent(AuditAction.CREATED, "new-checkout", "qa", null, "{}"))
+                .hasMessage("an environment change has no flagKey");
+    }
+
+    @Test
+    void anEnvironmentEventNeedsAnEnvironmentKey() {
+        assertThatThrownBy(() -> environmentEvent(AuditAction.CREATED, null, null, null, "{}"))
+                .hasMessage("an environment change needs an environmentKey");
+    }
+
+    @Test
+    void aDeletionHasNoAfterState() {
+        assertThatThrownBy(() -> environmentEvent(AuditAction.DELETED, null, "qa", "{}", "{}"))
+                .hasMessage("a deletion has no after state");
+    }
+
+    @Test
+    void aDeletionNeedsABeforeState() {
+        assertThatThrownBy(() -> environmentEvent(AuditAction.DELETED, null, "qa", null, null))
+                .hasMessage("a deletion needs a before state");
     }
 }

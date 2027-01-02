@@ -22,22 +22,33 @@ public record AuditEvent(
         String beforeJson,
         String afterJson) {
 
-    public AuditEvent {
+        public AuditEvent {
         require(organizationId != null, "organizationId is required");
         require(actorId != null, "actorId is required");
         require(action != null, "action is required");
         require(entityType != null, "entityType is required");
         require(entityId != null, "entityId is required");
         require(projectKey != null, "projectKey is required");
-        require(flagKey != null, "flagKey is required");
-        if (entityType == AuditEntityType.FLAG_CONFIG) {
-            require(environmentKey != null, "a config change needs an environmentKey");
-        } else {
-            require(environmentKey == null, "a flag change has no environmentKey");
+        switch (entityType) {
+            case FLAG -> {
+                require(flagKey != null, "flagKey is required");
+                require(environmentKey == null, "a flag change has no environmentKey");
+            }
+            case FLAG_CONFIG -> {
+                require(flagKey != null, "flagKey is required");
+                require(environmentKey != null, "a config change needs an environmentKey");
+            }
+            case ENVIRONMENT -> {
+                require(flagKey == null, "an environment change has no flagKey");
+                require(environmentKey != null, "an environment change needs an environmentKey");
+            }
         }
         if (action == AuditAction.CREATED) {
             require(beforeJson == null, "a creation has no before state");
             require(afterJson != null, "a creation needs an after state");
+        } else if (action == AuditAction.DELETED) {
+            require(beforeJson != null, "a deletion needs a before state");
+            require(afterJson == null, "a deletion has no after state");
         } else {
             require(beforeJson != null && afterJson != null, "a change needs both a before and an after state");
         }

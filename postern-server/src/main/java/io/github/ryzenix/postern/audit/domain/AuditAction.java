@@ -5,5 +5,6 @@ public enum AuditAction {
     CREATED,
     UPDATED,
     TOGGLED,
-    ARCHIVED
+    ARCHIVED,
+    DELETED
 }
