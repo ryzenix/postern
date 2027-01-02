@@ -1,3 +1,4 @@
+
 package io.github.ryzenix.postern.flags.service;
 
 import io.github.ryzenix.postern.audit.domain.AuditAction;
@@ -14,6 +15,7 @@ import io.github.ryzenix.postern.tenancy.domain.EnvironmentView;
 import io.github.ryzenix.postern.tenancy.domain.ProjectAccess;
 import io.github.ryzenix.postern.tenancy.domain.Role;
 import io.github.ryzenix.postern.tenancy.service.EnvironmentVersionService;
+import io.github.ryzenix.postern.tenancy.service.ProjectLockService;
 import io.github.ryzenix.postern.tenancy.service.ProjectService;
 import java.util.Map;
 import java.util.UUID;
@@ -33,16 +35,19 @@ public class FlagService {
     private final FlagRepository flags;
     private final EnvironmentVersionService environmentVersions;
     private final AuditService audit;
+    private final ProjectLockService projectLocks;
 
     public FlagService(
             ProjectService projects,
             FlagRepository flags,
             EnvironmentVersionService environmentVersions,
-            AuditService audit) {
+            AuditService audit,
+            ProjectLockService projectLocks) {
         this.projects = projects;
         this.flags = flags;
         this.environmentVersions = environmentVersions;
         this.audit = audit;
+        this.projectLocks = projectLocks;
     }
 
     /**
@@ -53,9 +58,13 @@ public class FlagService {
     public FlagView create(UUID callerId, String orgSlug, String projectKey, NewFlag flag) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.EDITOR);
         UUID projectId = access.project().id();
+
+        projectLocks.lockForFlagCreation(projectId);
+
         if (flags.existsByKey(projectId, flag.key())) {
             throw keyTaken();
         }
+
         UUID flagId = UUID.randomUUID();
         try {
             flags.insertFlag(flagId, projectId, flag);
@@ -63,12 +72,15 @@ public class FlagService {
             // Two creations of the same key at the same moment: the unique constraint decides.
             throw keyTaken();
         }
+
         Map<String, UUID> variationIds = flags.insertVariations(flagId, flag.variations());
         UUID offVariationId = variationIds.get(flag.offVariationKey());
         String fallthrough = JSON.writeValueAsString(Map.of("variation", flag.fallthroughVariationKey()));
+
         for (EnvironmentView environment : projects.environmentsOf(access)) {
             flags.insertConfig(UUID.randomUUID(), flagId, environment.id(), offVariationId, fallthrough);
         }
+
         FlagView created = flags.find(projectId, flag.key()).orElseThrow();
         recordFlag(callerId, access, AuditAction.CREATED, null, created);
         environmentVersions.bumpAll(projectId);

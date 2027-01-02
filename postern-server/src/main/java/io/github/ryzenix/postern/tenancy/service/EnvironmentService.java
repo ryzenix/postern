@@ -1,3 +1,4 @@
+
 package io.github.ryzenix.postern.tenancy.service;
 
 import io.github.ryzenix.postern.shared.error.ConflictException;
@@ -27,18 +28,25 @@ public class EnvironmentService {
     private final ProjectService projects;
     private final EnvironmentRepository environments;
     private final ApplicationEventPublisher events;
+    private final ProjectLockService projectLocks;
 
     public EnvironmentService(
-            ProjectService projects, EnvironmentRepository environments, ApplicationEventPublisher events) {
+            ProjectService projects,
+            EnvironmentRepository environments,
+            ApplicationEventPublisher events,
+            ProjectLockService projectLocks) {
         this.projects = projects;
         this.environments = environments;
         this.events = events;
+        this.projectLocks = projectLocks;
     }
 
     @Transactional
     public EnvironmentView create(UUID callerId, String orgSlug, String projectKey, String key, String name) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.OWNER);
         UUID projectId = access.project().id();
+
+        projectLocks.lockForEnvironmentChange(projectId);
 
         List<Environment> existing =
                 environments.findByProjectIdOrderByCreatedAtAscEnvironmentKeyAsc(projectId);
@@ -71,6 +79,8 @@ public class EnvironmentService {
     public void delete(UUID callerId, String orgSlug, String projectKey, String environmentKey) {
         ProjectAccess access = projects.requireProject(callerId, orgSlug, projectKey, Role.OWNER);
         UUID projectId = access.project().id();
+
+        projectLocks.lockForEnvironmentChange(projectId);
 
         List<Environment> existing =
                 environments.findByProjectIdOrderByCreatedAtAscEnvironmentKeyAsc(projectId);
