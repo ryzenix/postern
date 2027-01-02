@@ -371,3 +371,32 @@ An empty AND is vacuously true, which would match every user. Rejecting it at co
 **Why lock a row in the test instead of using a mock with a barrier?** A mock would replace the part I want to test. The row lock keeps the real SQL, the real transaction and the real re-check, and it needs no bean-override tricks. It does need care: each blocked request holds a connection, so the pool size limits how many you can hold.
 
 **Why not make the ten-thread test deterministic too?** With the default pool of 10 connections, ten blocked requests plus the lock connection would exhaust it and the test would hang. Two tests that each do one job are also easier to reason about than one that does both.
+
+
+### T3.7 Environments: add, remove, lock and audit
+
+**Why publish events instead of calling the flags and audit modules directly?** Flags and audit already depend on tenancy for access checks, so a call back from tenancy would create a cycle. With events, tenancy only knows two record types, and a new consumer needs no change to it. The cost is that the coupling is hidden from the publisher, which tests have to make visible.
+
+**The listeners run synchronously in the same transaction. Why not after commit?** The environment, its configs and its audit row must succeed or fail together. An after-commit listener can fail after the change is already visible, which leaves a change with no audit row or an environment with no configs. `MANDATORY` makes a listener refuse to run without the publisher's transaction.
+
+**Two owners remove the last two environments at the same time. How do you stop the project from ending up with none?** Each transaction reads two environments and both see a valid state, so the check alone is not enough. Environment changes take the project row `FOR UPDATE`, so the second waits, re-reads, sees one environment and is refused with 409. A test holds the lock from the test, waits until both requests are blocked, and releases it, so it does not depend on timing.
+
+**Why lock the project row instead of using SERIALIZABLE or an advisory lock?** SERIALIZABLE would work, but every write path would need retries for random 40001 errors. An advisory lock works but is a second concept that is invisible in the schema. A row lock uses what PostgreSQL already has, and the row is the natural owner of both flags and environments.
+
+**Why does flag creation use `FOR SHARE` and environment changes `FOR UPDATE`?** Shared locks do not block each other, so flags can still be created in parallel. The exclusive lock waits for all of them and blocks new ones, so an environment change always sees a settled set of flags.
+
+**Was every lock proven by a test?** No. Removing the explicit `FOR SHARE` in flag creation changed no test result. Inserting a flag row already takes a `KEY SHARE` lock on the project row through its foreign key, and that conflicts with `FOR UPDATE`. I kept the explicit lock because it survives a refactor that reads environments before the insert, and I documented that it is unproven instead of pretending a test covers it.
+
+**Why does the duplicate-key check rely on the unique constraint?** A check before the insert is itself a race: two requests can both see the key as free. The constraint is the only thing that decides, so the code catches its violation and returns 409 `KEY_TAKEN`.
+
+**Why delete configs before the environment?** A toggle locks the config row and then the environment row. Removal uses the same order, so the two can never wait for each other in a circle.
+
+**How do you copy a whole environment's configs efficiently?** One `INSERT ... SELECT` with `gen_random_uuid()` copies every config for the new environment in a single statement, with each flag disabled, no rules and version 1. That is one round trip regardless of the number of flags.
+
+**What happens if the audit write fails?** The environment change is rolled back, because the audit listener runs in the same transaction. A test replaces `AuditService` with a mock that throws and checks that the environment count and the config count do not change.
+
+**Why does the audit row survive the deleted environment?** The audit table stores keys and JSON snapshots, not foreign keys to environments, and it is append-only. The `DELETED` row carries the before state so you can still see what was removed.
+
+**Why drop and re-add the check constraints in a migration?** PostgreSQL cannot edit a check constraint, so V4 drops the old one and adds a new one with the extra values. Existing rows are validated against the new constraint when it is added.
+
+**A test surprised you. Which one?** I expected a test that removes the explicit flag-creation lock to fail, and it did not. I had predicted 1 failure and got 0. Checking why led to the foreign-key lock and to an honest "unproven" note instead of a wrong claim.
