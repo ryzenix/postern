@@ -63,9 +63,11 @@ class AccessMatrixIntegrationTest {
         private static final String UNKNOWN_ID = "00000000-0000-0000-0000-000000000001";
 
         String path(String org) {
+            // the row that removes an environment must never remove one the other rows depend on
+            String env = method.equals("DELETE") && template.endsWith("/environments/{env}") ? "no-such-env" : "prod";
             return template.replace("{org}", org)
                     .replace("{project}", "web-store")
-                    .replace("{env}", "prod")
+                    .replace("{env}", env)
                     .replace("{userId}", UNKNOWN_ID)
                     .replace("{keyId}", UNKNOWN_ID)
                     .replace("{flag}", "no-such-flag");
@@ -108,6 +110,8 @@ class AccessMatrixIntegrationTest {
             role(Role.VIEWER, "GET", "/v1/orgs/{org}/projects", null),
             role(Role.VIEWER, "GET", P, null),
             role(Role.VIEWER, "GET", P + "/environments", null),
+            role(Role.OWNER, "POST", P + "/environments", "{\"key\": \"matrix-env\", \"name\": \"Matrix\"}"),
+            role(Role.OWNER, "DELETE", P + "/environments/{env}", null),
             role(Role.EDITOR, "POST", P + "/environments/{env}/sdk-keys", "{\"name\": \"matrix\", \"type\": \"SERVER\"}"),
             role(Role.VIEWER, "GET", P + "/environments/{env}/sdk-keys", null),
             role(Role.EDITOR, "DELETE", P + "/environments/{env}/sdk-keys/{keyId}", null),
